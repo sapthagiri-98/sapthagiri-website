@@ -84,11 +84,11 @@ export async function renderPdf(m: any): Promise<Uint8Array> {
   if (sev.length) { text("Needs attention:", { bold: true }); sev.slice(0, 8).forEach((f: any) => text("- " + f.title, { indent: 8 })); } else text("No high-severity facts this week.");
 
   h1(2, "Academic performance");
-  if (S.marks.length) { bars(S.marks.map((x: any) => ({ label: "Class " + x.scope_id, value: x.value }))); text("Year-to-date average of scored, non-absent marks. The portal records no marks deadline, so nothing is reported as overdue.", { size: 8.5, color: MUTED }); } else none("No exam marks on record.");
+  if (S.marks.length) { bars(S.marks.map((x: any) => ({ label: classLabel(x.scope_id), value: x.value }))); text("Year-to-date average of scored, non-absent marks. The portal records no marks deadline, so nothing is reported as overdue.", { size: 8.5, color: MUTED }); } else none("No exam marks on record.");
   if (mv(m, "marks_declining_students")) text(`${mv(m, "marks_declining_students")} student(s) dropped ${m.settings.marksDropPts}+ points between their last two exams (count only; names are in Examinations).`);
 
   h1(3, "Attendance intelligence");
-  if (S.att.length) { table(["Class", "Attendance", "Present / marks", "Band"], S.att.map((x: any) => { const t = m.settings.thresholds; const b = x.value < t.critical ? "Critical" : x.value < t.high ? "High" : x.value < t.attention ? "Attention" : "OK"; return ["Class " + x.scope_id, x.value + "%", `${x.numerator} / ${x.denominator}`, b]; }), [2, 2, 3, 2]); text(`Thresholds: attention < ${m.settings.thresholds.attention}%, high < ${m.settings.thresholds.high}%, critical < ${m.settings.thresholds.critical}%. Holidays and Sundays excluded.`, { size: 8.5, color: MUTED }); } else none("No attendance records for this week.");
+  if (S.att.length) { table(["Class", "Attendance", "Present / marks", "Band"], S.att.map((x: any) => { const t = m.settings.thresholds; const b = x.value < t.critical ? "Critical" : x.value < t.high ? "High" : x.value < t.attention ? "Attention" : "OK"; return [classLabel(x.scope_id), x.value + "%", `${x.numerator} / ${x.denominator}`, b]; }), [2, 2, 3, 2]); text(`Thresholds: attention < ${m.settings.thresholds.attention}%, high < ${m.settings.thresholds.high}%, critical < ${m.settings.thresholds.critical}%. Holidays and Sundays excluded.`, { size: 8.5, color: MUTED }); } else none("No attendance records for this week.");
   const miss = (m.attendance?.missing || []); if (miss.length) text(`${miss.length} expected session(s) have no attendance record: ` + miss.slice(0, 10).map((x: any) => `${x.classCode} ${x.date.slice(5)} ${x.session}`).join("; ") + (miss.length > 10 ? " ..." : ""));
 
   h1(4, "Teacher responsibilities");
@@ -104,8 +104,8 @@ export async function renderPdf(m: any): Promise<Uint8Array> {
   if (S.feeOk) { table(["Measure", "Value"], [["Collected this week", money(mv(m, "fee_collected_week"))], ["Collected this year", money(mv(m, "fee_collected_year"))], ["Outstanding (school total)", money(mv(m, "fee_outstanding"))], ["Students with dues", String(mv(m, "fee_students_with_dues"))], ["Voided receipts this week (excluded)", `${mv(m, "fee_void_week_count")} (${money(mv(m, "fee_void_week_amount"))})`], ["Payment-allocation mismatches", String(mv(m, "fee_allocation_mismatch"))]], [5, 3]); text("School-level totals only. No individual student financial details appear in this report. Unmatched UPI payments are not reported because no verified UPI integration exists.", { size: 8.5, color: MUTED }); } else none("Fee data was not available for this run.");
 
   h1(6, "Teaching and learning");
-  if (S.syl.length) { text("Syllabus lessons completed", { bold: true }); bars(S.syl.map((x: any) => ({ label: "Class " + x.scope_id, value: x.value }))); }
-  if (S.hw.length) { text("Homework recorded vs timetable", { bold: true }); bars(S.hw.map((x: any) => ({ label: "Class " + x.scope_id, value: x.value }))); }
+  if (S.syl.length) { text("Syllabus lessons completed", { bold: true }); bars(S.syl.map((x: any) => ({ label: classLabel(x.scope_id), value: x.value }))); }
+  if (S.hw.length) { text("Homework recorded vs timetable", { bold: true }); bars(S.hw.map((x: any) => ({ label: classLabel(x.scope_id), value: x.value }))); }
   if (!S.syl.length && !S.hw.length) none("No syllabus or homework data.");
 
   h1(7, "Student growth (aggregate)");
@@ -149,21 +149,21 @@ export async function renderPptx(m: any): Promise<Uint8Array> {
     tile(s, 0.5, 1.7, "School attendance", att == null ? "n/a" : att + "%"); tile(s, 2.8, 1.7, "Sessions marked", mv(m, "attendance_sessions_marked") == null ? "n/a" : mv(m, "attendance_sessions_marked") + "%"); tile(s, 5.1, 1.7, "Verification", vr == null ? "n/a" : vr + "%"); tile(s, 7.4, 1.7, "Overdue actions", String(c.OVERDUE || 0), (c.OVERDUE || 0) > 0);
     const top = (m.findings || []).filter((f: any) => f.kind === "FACT" && (f.severity === "HIGH" || f.severity === "CRITICAL")).map((f: any) => f.title); s.addText("Needs attention", { x: 0.6, y: 3.05, w: 8.8, h: 0.35, fontSize: 14, bold: true, color: MAROON }); bullets(s, top.length ? top : ["No high-severity facts this week."], 3.4, 12); }
   // 3 attendance by class (only with data)
-  if (S.att.length) { const s = slide("Attendance by class", "Present marks / (present + absent), holidays and Sundays excluded"); bar(s, S.att.map((x: any) => "Cl " + x.scope_id), S.att.map((x: any) => x.value), "Attendance %"); }
+  if (S.att.length) { const s = slide("Attendance by class", "Present marks / (present + absent), holidays and Sundays excluded"); bar(s, S.att.map((x: any) => classLabel(x.scope_id, true)), S.att.map((x: any) => x.value), "Attendance %"); }
   // 4 attendance exceptions
   { const miss = m.attendance?.missing || [], rep = mv(m, "repeated_absence_students"), late = mv(m, "attendance_marked_late"); const lines: string[] = [];
     (m.findings || []).filter((f: any) => f.rule_key === "att_band").forEach((f: any) => lines.push(f.title)); if (miss.length) lines.push(`${miss.length} expected session(s) not marked: ` + miss.slice(0, 4).map((x: any) => `${x.classCode} ${x.date.slice(5)} ${x.session}`).join("; ")); if (rep) lines.push(`${rep} student(s) absent ${m.settings.repeatedAbsenceDays}+ days (count only)`); if (late) lines.push(`${late} session(s) marked after the attendance date`);
     if (lines.length) { const s = slide("Attendance exceptions"); bullets(s, lines); } }
   // 5 marks
-  if (S.marks.length) { const s = slide("Academic performance", "Year-to-date average of scored marks (no marks deadline exists, so nothing is called overdue)"); bar(s, S.marks.map((x: any) => "Cl " + x.scope_id), S.marks.map((x: any) => x.value), "Average %"); }
+  if (S.marks.length) { const s = slide("Academic performance", "Year-to-date average of scored marks (no marks deadline exists, so nothing is called overdue)"); bar(s, S.marks.map((x: any) => classLabel(x.scope_id, true)), S.marks.map((x: any) => x.value), "Average %"); }
   // 6 syllabus
-  if (S.syl.length) { const s = slide("Syllabus progress", "Lessons completed / lessons planned"); bar(s, S.syl.map((x: any) => "Cl " + x.scope_id), S.syl.map((x: any) => x.value), "Completed %"); }
+  if (S.syl.length) { const s = slide("Syllabus progress", "Lessons completed / lessons planned"); bar(s, S.syl.map((x: any) => classLabel(x.scope_id, true)), S.syl.map((x: any) => x.value), "Completed %"); }
   // 7 homework
-  if (S.hw.length) { const s = slide("Homework coverage", "Homework recorded vs timetable subject-days"); bar(s, S.hw.map((x: any) => "Cl " + x.scope_id), S.hw.map((x: any) => x.value), "Coverage %"); }
+  if (S.hw.length) { const s = slide("Homework coverage", "Homework recorded vs timetable subject-days"); bar(s, S.hw.map((x: any) => classLabel(x.scope_id, true)), S.hw.map((x: any) => x.value), "Coverage %"); }
   // 8 verification mix (doughnut) — only when there are responsibilities
   if (S.resp.length) { const c: Record<string, number> = {}; S.resp.forEach((r: any) => { c[r.verification] = (c[r.verification] || 0) + 1; }); const labels = Object.keys(c), vals = labels.map((k) => c[k]);
     const s = slide("Teacher verification", "UNVERIFIED means no confirmation was received - not that work was incomplete"); s.addChart(p.charts.DOUGHNUT, [{ name: "Responsibilities", labels, values: vals }], { x: 0.5, y: 1.6, w: 5, h: 3.6, showLegend: true, legendPos: "b", showPercent: false, showValue: true, chartColors: ["16A34A", "94A3B8", "DC2626", "F59E0B", "0EA5E9"], dataLabelFontSize: 11 });
-    const flagged = S.resp.filter((r: any) => !["CONFIRMED", "UNVERIFIED"].includes(r.verification)).slice(0, 6).map((r: any) => `${r.teacher} - Class ${r.classCode} ${AREA_LABEL[r.area] || r.area}: ${r.verification}`); s.addText("Reported by teachers", { x: 5.7, y: 1.7, w: 4, h: 0.35, fontSize: 13, bold: true, color: MAROON }); s.addText(flagged.length ? flagged.map((t: string) => ({ text: clean(t), options: { bullet: true, breakLine: true } })) : [{ text: "No missed items or issues reported.", options: {} }], { x: 5.7, y: 2.1, w: 4, h: 3, fontSize: 11, color: INK, valign: "top" }); }
+    const flagged = S.resp.filter((r: any) => !["CONFIRMED", "UNVERIFIED"].includes(r.verification)).slice(0, 6).map((r: any) => `${r.teacher} - ${classLabel(r.classCode)} ${AREA_LABEL[r.area] || r.area}: ${r.verification}`); s.addText("Reported by teachers", { x: 5.7, y: 1.7, w: 4, h: 0.35, fontSize: 13, bold: true, color: MAROON }); s.addText(flagged.length ? flagged.map((t: string) => ({ text: clean(t), options: { bullet: true, breakLine: true } })) : [{ text: "No missed items or issues reported.", options: {} }], { x: 5.7, y: 2.1, w: 4, h: 3, fontSize: 11, color: INK, valign: "top" }); }
   // 9 fees
   if (S.feeOk) { const s = slide("Fee overview", "School-level totals; voided receipts are excluded from collections"); tile(s, 0.5, 1.7, "Collected this week", money(mv(m, "fee_collected_week"))); tile(s, 2.8, 1.7, "Collected this year", money(mv(m, "fee_collected_year"))); tile(s, 5.1, 1.7, "Outstanding", money(mv(m, "fee_outstanding"))); tile(s, 7.4, 1.7, "Voided this week", String(mv(m, "fee_void_week_count")), (mv(m, "fee_void_week_count") || 0) > 0);
     const l = [`${mv(m, "fee_students_with_dues")} students have dues`, `${m.fees?.followupsWeek ?? 0} fee follow-up contacts logged this week; ${m.fees?.pendingPromises ?? 0} promises falling due`]; if (mv(m, "fee_allocation_mismatch")) l.push(`${mv(m, "fee_allocation_mismatch")} payment allocation mismatch(es) - data-quality warning`); bullets(s, l, 3.2, 13); }
@@ -186,3 +186,6 @@ export async function renderPptx(m: any): Promise<Uint8Array> {
 }
 
 export async function renderWeekly(model: any) { return { pdf: await renderPdf(model), pptx: await renderPptx(model) }; }
+
+/** QA D-013: numeric classes read "Class 4" ("Cl 4" when short); named classes (Nursery, LKG, UKG) are shown as-is. */
+export function classLabel(code: unknown, short = false): string { const c = String(code ?? ""); return /^\d+$/.test(c) ? (short ? "Cl " : "Class ") + c : c; }

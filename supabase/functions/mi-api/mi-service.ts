@@ -8,7 +8,7 @@
 import {
   CLASSES, AREAS, normClass, mergeSettings, validateSettings, DEFAULT_SETTINGS, weekOf, prevWeek, lastCompletedWeek, istDate, istTime, dow,
   isWeekOpenForVerification, inferSessions, attendanceAnalysis, attendanceBand, examAnalysis, syllabusAnalysis, homeworkAnalysis, feeAnalysis,
-  teacherScopes, workState, actionSummary, effectiveStatus, isOpenAction, Metric, Scope, Area, Settings,
+  teacherScopes, workState, actionSummary, effectiveStatus, isOpenAction, classLabel, Metric, Scope, Area, Settings,
 } from "./mi-engine.ts";
 
 const S = (v: any) => (v == null ? "" : String(v)).trim();
@@ -126,14 +126,14 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
 
   function buildFindings(c: any, vers: any[], resp: any[]) {
     const f: any[] = []; const { s, A, AP, E, HW, FEE } = c; const add = (rule_key: string, kind: string, severity: string, title: string, detail = "", scope = "school", scope_id = "", evidence: any = null) => f.push({ rule_key, kind, severity, scope, scope_id, title, detail, evidence });
-    for (const cl of CLASSES) { const x = A.byClass[cl]; if (!x) continue; const pc = x.p + x.a ? (x.p / (x.p + x.a)) * 100 : null, b = attendanceBand(pc, s.thresholds); if (b !== "OK" && b !== "NO_DATA") add("att_band", "FACT", b, `Class ${cl} attendance ${Math.round(pc! * 10) / 10}%`, `Below the ${b.toLowerCase()} threshold (${s.thresholds[b === "ATTENTION" ? "attention" : b === "HIGH" ? "high" : "critical"]}%).`, "class", cl, { present: x.p, absent: x.a }); }
+    for (const cl of CLASSES) { const x = A.byClass[cl]; if (!x) continue; const pc = x.p + x.a ? (x.p / (x.p + x.a)) * 100 : null, b = attendanceBand(pc, s.thresholds); if (b !== "OK" && b !== "NO_DATA") add("att_band", "FACT", b, `${classLabel(cl)} attendance ${Math.round(pc! * 10) / 10}%`, `Below the ${b.toLowerCase()} threshold (${s.thresholds[b === "ATTENTION" ? "attention" : b === "HIGH" ? "high" : "critical"]}%).`, "class", cl, { present: x.p, absent: x.a }); }
     if (A.missing.length) add("att_missing", "FACT", A.missing.length > 6 ? "HIGH" : "ATTENTION", `${A.missing.length} expected attendance session(s) have no record`, A.missing.slice(0, 12).map((m: any) => `${m.classCode} ${m.date} ${m.session}`).join("; "), "school", "", { count: A.missing.length });
     if (A.repeated.length) add("att_repeated", "FACT", "ATTENTION", `${A.repeated.length} student(s) absent ${s.repeatedAbsenceDays}+ days this week`, "Counts only; class in-charges can see names in the attendance module.");
     const wA = c.A.byClass, pt = (o: any) => { let a = 0, b = 0; for (const k of Object.keys(o)) { a += o[k].p; b += o[k].p + o[k].a; } return b ? (a / b) * 100 : null; };
     const now_ = pt(wA), was = pt(AP.byClass); if (now_ != null && was != null && was - now_ >= s.attendanceDropPts) add("att_drop", "FACT", "HIGH", `School attendance fell ${Math.round((was - now_) * 10) / 10} pts week on week`, `${Math.round(was * 10) / 10}% → ${Math.round(now_ * 10) / 10}%`);
     if (E.missing.length) add("marks_missing", "DATA_QUALITY", "ATTENTION", `${E.missing.length} exam mark row(s) have no score and are not marked absent`, "Data-quality warning: scores may simply not be entered yet.", "school", "", { byClass: E.missingByClass });
     if (E.declining.length) add("marks_declining", "FACT", "ATTENTION", `${E.declining.length} student(s) dropped ${s.marksDropPts}+ pts between their last two exams`, "For review, not judgement; names are in the Examinations module.");
-    for (const cl of CLASSES) { const h = HW[cl]; if (h?.hasTimetable && h.expected && (h.recorded / h.expected) * 100 < s.homeworkCoveragePct) add("hw_low", "FACT", h.recorded === 0 ? "HIGH" : "ATTENTION", `Class ${cl}: homework recorded for ${h.recorded} of ${h.expected} timetable slots`, "", "class", cl, h); }
+    for (const cl of CLASSES) { const h = HW[cl]; if (h?.hasTimetable && h.expected && (h.recorded / h.expected) * 100 < s.homeworkCoveragePct) add("hw_low", "FACT", h.recorded === 0 ? "HIGH" : "ATTENTION", `${classLabel(cl)}: homework recorded for ${h.recorded} of ${h.expected} timetable slots`, "", "class", cl, h); }
     if (FEE?.allocIssues) add("fee_alloc", "DATA_QUALITY", "ATTENTION", `${FEE.allocIssues} payment(s) whose allocations do not match the amount`, "Fee data-quality warning; no money is changed by this report.");
     if (FEE?.voidedWeek.count) add("fee_void", "FACT", "INFO", `${FEE.voidedWeek.count} receipt(s) voided this week (Rs ${FEE.voidedWeek.amount})`, "Voids are excluded from collections.");
     for (const u of c.ts.unmatched) add("teacher_unmapped", "DATA_QUALITY", "INFO", `Timetable teacher "${u.name}" is not linked to a user`, `${u.slots} slot(s) are not assigned to anyone for verification. Add a teacher alias to include them.`, "school", "", u);
@@ -141,7 +141,7 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
     if (unv) add("unverified", "FACT", "ATTENTION", `${unv} responsibilit${unv === 1 ? "y is" : "ies are"} UNVERIFIED`, "Not verified by the teacher; this does not mean the work was not done.");
     const issues = resp.filter((r) => r.verification === "ISSUE" || r.verification === "MISSED").length;
     if (issues) add("verif_issue", "FACT", "HIGH", `${issues} responsibilit${issues === 1 ? "y" : "ies"} reported missed or flagged by teachers`);
-    for (const cl of CLASSES) if (!(c.sessions[cl] || []).length && A.byClass[cl] === undefined) add("att_no_history", "DATA_QUALITY", "INFO", `Class ${cl}: no attendance history to define expected sessions`, "", "class", cl);
+    for (const cl of CLASSES) if (!(c.sessions[cl] || []).length && A.byClass[cl] === undefined) add("att_no_history", "DATA_QUALITY", "INFO", `${classLabel(cl)}: no attendance history to define expected sessions`, "", "class", cl);
     // suggestions are derived, labelled, and never presented as facts
     if (f.some((x) => x.rule_key === "att_missing")) add("sg_att", "SUGGESTION", "INFO", "Suggestion: remind class in-charges to mark every session before leaving", "Rule-based suggestion from the missing-session fact above.");
     if (unv) add("sg_verify", "SUGGESTION", "INFO", "Suggestion: ask unverified teachers to complete weekly verification on their phone", "Rule-based suggestion.");

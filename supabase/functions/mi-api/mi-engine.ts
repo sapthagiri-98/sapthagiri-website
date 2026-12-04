@@ -252,3 +252,6 @@ export function actionSummary(actions: ActionRow[], today: string, week: { start
   const closedThisWeek = actions.filter((a) => a.status === "COMPLETED" && S(a.closed_at).slice(0, 10) >= week.start && S(a.closed_at).slice(0, 10) <= week.end);
   return { counts: c, carried, closedThisWeek };
 }
+
+/** QA D-013: numeric classes read "Class 4"; named classes (Nursery, LKG, UKG) are shown as-is (never "Class Nursery"). */
+export function classLabel(code: unknown): string { const c = String(code ?? ""); return /^\d+$/.test(c) ? "Class " + c : c; }
