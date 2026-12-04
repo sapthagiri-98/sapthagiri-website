@@ -104,7 +104,7 @@ IDs assigned in this report (earlier working notes used the same D-001…D-010 s
 | D-010 | Low | SG | Class in-charge lookup errored if multiple rows | single-row assumption | order + limit(1) | SG-A | Fixed; not deployed |
 | D-011 | **Medium** | SG PDF | Non-Latin (Telugu/Hindi) names render as `?` | PDF uses standard WinAnsi fonts; no embedded font | **NOT FIXED** — needs an approved Unicode font file (e.g. Noto Sans Telugu/Devanagari) embedded via fontkit | `qa/pdf_sg.mjs` shows it | **OPEN** |
 | D-012 | Medium | MI+SG | A hung DB/storage call held the request open indefinitely | supabase-js client without timeout | 30 s `AbortSignal` on the client fetch | RES-06 | Fixed in repo/QA; not deployed |
-| D-013 | Low | MI render | "Class Nursery"/"Cl Nursery" labels | Prefix applied to non-numeric codes | **NOT FIXED** | visual | **OPEN** |
+| D-013 | Low | MI render | "Class Nursery"/"Cl Nursery" labels | Prefix applied to non-numeric codes | `classLabel()` helper | `mi-class-label.test.ts` | **Fixed and deployed (v2)**; not re-seen in a generated report |
 No severity was downgraded after discovery.
 
 ## 17. Fixes (all in branch, none in production)
