@@ -1,0 +1,86 @@
+[
+ {
+  "id": "E2E-M01-desktop",
+  "name": "Management: MI page loads real data for week 2026-11-23 (desktop)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "E2E-T01-desktop",
+  "name": "Teacher direct URL to management page shows server refusal, no data (desktop)",
+  "status": "PASS",
+  "note": "refusal text shown"
+ },
+ {
+  "id": "E2E-S01-desktop",
+  "name": "Management: Student Growth page loads (desktop)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "E2E-V01-desktop",
+  "name": "Teacher: Weekly Verification shows only own scope (desktop)",
+  "status": "PASS",
+  "note": "📞 9381118421 Karimnagar ✉️ sapthagiri.98@gmail.com 💬 WhatsApp public Website Q qa.teacher1 logout "
+ },
+ {
+  "id": "E2E-M01-mobile",
+  "name": "Management: MI page loads real data for week 2026-11-23 (mobile)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "E2E-T01-mobile",
+  "name": "Teacher direct URL to management page shows server refusal, no data (mobile)",
+  "status": "PASS",
+  "note": "refusal text shown"
+ },
+ {
+  "id": "E2E-S01-mobile",
+  "name": "Management: Student Growth page loads (mobile)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "E2E-V01-mobile",
+  "name": "Teacher: Weekly Verification shows only own scope (mobile)",
+  "status": "PASS",
+  "note": "public Q logout home Home assignment_turned_in Attendance menu_book Homework calendar_today Schedule"
+ },
+ {
+  "id": "E2E-R01",
+  "name": "Backend down: MI page shows the friendly connection message, no crash, no fake data",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "E2E-R02",
+  "name": "Backend down: Student Growth page shows the friendly connection message",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "E2E-R03",
+  "name": "Slow backend (3s): loading indicator then data, page recovers",
+  "status": "PASS",
+  "note": "loading indicator seen"
+ },
+ {
+  "id": "E2E-A01",
+  "name": "No session: MI page redirects to login",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "E2E-A02",
+  "name": "Expired/invalid token: MI shows a sign-in message, no data",
+  "status": "PASS",
+  "note": "Not signed in or session expired."
+ },
+ {
+  "id": "E2E-A03",
+  "name": "Browser refresh / back-forward keeps the session and page works",
+  "status": "PASS",
+  "note": ""
+ }
+]

@@ -1,0 +1,51 @@
+[
+ {
+  "suite": "resilience",
+  "id": "RES-01",
+  "title": "Malformed bodies (not JSON, empty, null, array, number, 2 MB args) never crash or leak a stack; service stays up",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "resilience",
+  "id": "RES-02",
+  "title": "20 parallel miSaveAction calls: all succeed, 20 distinct rows, history consistent",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "resilience",
+  "id": "RES-03",
+  "title": "10 parallel manual miRunWeek for the same finished week: exactly one run row, snapshots not duplicated",
+  "status": "PASS",
+  "note": "10/10 calls ok"
+ },
+ {
+  "suite": "resilience",
+  "id": "RES-04",
+  "title": "Parallel assessment saves of the same task: no duplicate chain heads, history intact",
+  "status": "PASS",
+  "note": "8/8 ok, 2 rows, heads=1"
+ },
+ {
+  "suite": "resilience",
+  "id": "RES-05",
+  "title": "Storage failure during report generation: run is not marked SUCCESS, error recorded, retry succeeds",
+  "status": "PASS",
+  "note": "status after retry: SUCCESS"
+ },
+ {
+  "suite": "resilience",
+  "id": "RES-06",
+  "title": "Database/REST outage: functions answer with a clean error (no hang, no stack), and recover",
+  "status": "PASS",
+  "note": "error in 30006 ms: Not signed in or session expired."
+ },
+ {
+  "suite": "resilience",
+  "id": "RES-07",
+  "title": "Volume: +2,000 synthetic students / ~24,000 attendance marks; dashboard stays correct and fast",
+  "status": "PASS",
+  "note": "dashboard 275 ms; SQL P/total 15151/16930"
+ }
+]

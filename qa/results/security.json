@@ -1,0 +1,198 @@
+[
+ {
+  "suite": "security",
+  "id": "SEC-A01",
+  "title": "No session token is refused on every management/cron function (MI+SG)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-A02",
+  "title": "Random/invalid session token is refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-A03",
+  "title": "Expired session is refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-A04",
+  "title": "Deactivated user's valid-looking session is refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-A05",
+  "title": "Logout (session row removed) -> repeated requests refused",
+  "status": "PASS",
+  "note": "logout itself is performed by the existing users-api (not part of MI/SG); verified that a revoked session is refused by both new functions"
+ },
+ {
+  "suite": "security",
+  "id": "SEC-A06",
+  "title": "Valid Management and Teacher sessions work",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-Z01",
+  "title": "Teacher refused on ALL MI management functions",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-Z02",
+  "title": "Teacher refused on ALL SG management functions",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-Z03",
+  "title": "Cron-only functions refuse Management and teachers (need secret)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-Z04",
+  "title": "Wrong / empty / near-miss cron secret refused; header cannot elevate a normal function",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-Z05",
+  "title": "Teacher 2 cannot read Teacher 1's class tasks (class 4) or passport; cannot save to its tasks",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-Z06",
+  "title": "Teacher cannot submit verification for a class/area that is not theirs; cannot act for another teacher",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-Z07",
+  "title": "User with module switched off (permission false) is refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-Z08",
+  "title": "Teacher without any assignment sees no SG work and cannot list competencies",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-P01",
+  "title": "Forbidden object keys and bad function names are not callable (__proto__, constructor, toString)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-P02",
+  "title": "SQL-injection style class/student/ids are treated as data",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-P03",
+  "title": "Manipulated IDs: unknown task / negative / huge / string ids are skipped, nothing written",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-P04",
+  "title": "Invalid levels rejected (L0, L5, lowercase, numeric, object, SQL) and nothing is saved",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-P05",
+  "title": "Malformed requests fail safely (invalid JSON, empty body, wrong types, GET, huge array)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-P06",
+  "title": "Stored-XSS style text is stored as plain text and returned verbatim (frontend escapes)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-D01",
+  "title": "anon key cannot read or write any of the 18 MI/SG tables via REST",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-D02",
+  "title": "A real Supabase Auth user (role authenticated) cannot read/write any MI/SG table or the student table",
+  "status": "PASS",
+  "note": "authenticated role has no grants on app tables"
+ },
+ {
+  "suite": "security",
+  "id": "SEC-D03",
+  "title": "anon/authenticated cannot execute app.whoami / app.audit RPCs",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-D04",
+  "title": "RLS enabled+forced, zero policies, zero client grants on all 18 tables (catalog)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-D05",
+  "title": "Append-only guards: UPDATE/DELETE on sg_results, mi_snapshots, mi_action_history are rejected even for the service role",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-D06",
+  "title": "Storage bucket mi-reports is private; anonymous object URL and public URL denied",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-S01",
+  "title": "No service-role key, JWT secret or non-anon JWT in Portal frontend files",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "security",
+  "id": "SEC-S02",
+  "title": "Function source never returns password hashes / session tokens (users table projection)",
+  "status": "PASS",
+  "note": ""
+ }
+]
