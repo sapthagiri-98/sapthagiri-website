@@ -1,5 +1,34 @@
 # Supabase Edge Function Deployment Report — MI + Student Growth Passport
 
+# UPDATE 2026-12-04 (later) — migrations applied, functions DEPLOYED
+
+Owner approved in chat. Executed from the cloud session only (no local machine involved):
+- Migrations `management_intelligence` and `student_growth` applied via the Supabase connector. Verified read-only: all 18 `app.mi_*` / `app.sg_*` tables exist with RLS enabled and forced.
+- Credential: Supabase API token saved as an environment network secret for `api.supabase.com` (injected by the proxy; value never seen or printed). Supabase CLI 3.5.0 authenticated and listed project `denmdonkbmcmqfxlunpy`.
+- `npx supabase functions deploy <fn> --remote=denmdonkbmcmqfxlunpy --use-api --yes` for **`mi-api` and `student-growth-api` only**. Both are v1, ACTIVE, `verify_jwt: true`. All other functions are unchanged (versions identical to the earlier listing).
+
+| Item | Status |
+|---|---|
+| `mi-api` | **DEPLOYED** (v1, ACTIVE) |
+| `student-growth-api` | **DEPLOYED** (v1, ACTIVE) |
+| Both migrations | **APPLIED** |
+| Cron jobs, `MI_CRON_SECRET`, Vault secret | **NOT APPLIED / NOT SET** (not approved yet) |
+| Authenticated (Management / teacher) behaviour and live data figures | **NOT VERIFIED** — needs a real session token |
+
+Live invocations (VERIFIED LIVE, no real session token used):
+- Request without any JWT → HTTP 401 `Missing authorization header` (platform `verify_jwt`).
+- With the public anon key, no / invalid `x-session-token`: `mi-api miDashboard` and `student-growth-api sgGetConfig` → `Not signed in or session expired.`
+- Cron-only functions (`miRunWeek`, `sgCronGenerate`) without the secret → `Not allowed.` (also because `MI_CRON_SECRET` is unset, so cron entry points are closed).
+- Unknown function name → `Unknown function: nope`.
+This proves both functions boot, import their dependencies and enforce authentication. It does not yet prove they work against live data.
+
+Remaining: authenticated checks (teacher denied on management endpoints; Management gets data; 193-student roster and week 23–28 Nov figures), then optional `MI_CRON_SECRET` + cron.
+
+---
+
+
+> The sections below are the pre-deployment report, kept for history; the table above supersedes their NOT DEPLOYED / NOT APPLIED statuses.
+
 Date: 2026-12-04 · Project: `denmdonkbmcmqfxlunpy` · Branch: `handoff/mi-sg-deploy`
 No secrets or student data appear in this report.
 
