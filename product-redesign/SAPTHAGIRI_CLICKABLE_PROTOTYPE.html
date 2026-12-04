@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sapthagiri ERP — Redesign Prototype (DEMONSTRATION DATA)</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1d2433;--mut:#667085;--line:#e3e6ec;--brand:#1f4e79;--ok:#1a7f4b;--warn:#b7791f;--bad:#b42318;--okbg:#e6f4ec;--warnbg:#fdf3dc;--badbg:#fde8e6;--info:#e8f0fa}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,"Noto Sans Telugu","Noto Sans Devanagari","Nirmala UI",Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+.demo{background:#7a1f1f;color:#fff;text-align:center;padding:5px 8px;font-weight:600;font-size:12px;letter-spacing:.2px}
+.app{display:flex;min-height:calc(100vh - 28px)}
+nav{width:236px;background:#13243a;color:#cfd8e6;padding:12px 0;flex-shrink:0}
+nav h1{font-size:15px;color:#fff;margin:0 16px 4px}
+nav .sub{font-size:11px;margin:0 16px 10px;color:#8fa3bd}
+nav .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;color:#7d92ae;margin:14px 16px 4px}
+nav a{display:block;padding:7px 16px;color:#cfd8e6;text-decoration:none;cursor:pointer;border-left:3px solid transparent}
+nav a:hover{background:#1b3250}
+nav a.on{background:#1b3250;color:#fff;border-left-color:#5da9ff;font-weight:600}
+nav a .n{display:inline-block;min-width:18px;text-align:center;background:#b42318;color:#fff;border-radius:9px;font-size:11px;margin-left:6px;padding:0 5px}
+.role{margin:0 12px 8px;display:flex;gap:4px}
+.role button{flex:1;padding:5px 2px;font-size:11px;border:1px solid #2c4468;background:#0f1d30;color:#9db1cc;border-radius:4px;cursor:pointer}
+.role button.on{background:#5da9ff;color:#06243f;font-weight:700}
+main{flex:1;padding:18px 22px 40px;min-width:0}
+h2{margin:0 0 2px;font-size:20px}
+.lede{color:var(--mut);margin:0 0 14px}
+.grid{display:grid;gap:12px}
+.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.card h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--mut)}
+.kpi{cursor:pointer;transition:box-shadow .15s}
+.kpi:hover{box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.kpi .v{font-size:26px;font-weight:700}
+.kpi .l{color:var(--mut);font-size:12px}
+.kpi .t{font-size:12px;margin-top:2px}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11.5px;font-weight:600}
+.p-ok{background:var(--okbg);color:var(--ok)}.p-warn{background:var(--warnbg);color:var(--warn)}.p-bad{background:var(--badbg);color:var(--bad)}.p-info{background:var(--info);color:var(--brand)}.p-na{background:#eceff3;color:#5b6475}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11.5px;text-transform:uppercase;color:var(--mut);letter-spacing:.4px;background:#fafbfc}
+tr.clk{cursor:pointer}tr.clk:hover td{background:#f3f7fc}
+tr.det td{background:#f8fafd;font-size:13px;border-left:3px solid #5da9ff}
+.tw{overflow-x:auto}
+.btn{background:var(--brand);color:#fff;border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer;font-size:13px}
+.btn.sec{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+.btn:disabled{opacity:.5}
+select,input[type=text],input[type=date]{padding:6px 8px;border:1px solid #c9cfda;border-radius:6px;font:inherit;background:#fff}
+.bar{height:10px;background:#e9edf3;border-radius:5px;overflow:hidden;min-width:80px}
+.bar i{display:block;height:100%;background:#3b82c4}
+.note{font-size:12px;color:var(--mut)}
+.src{font-size:11.5px;color:#5b6475;background:#f1f4f8;border:1px dashed #c3ccd9;border-radius:6px;padding:5px 8px;margin-top:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.toast{position:fixed;right:18px;bottom:18px;background:#1a7f4b;color:#fff;padding:10px 16px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:none;z-index:9}
+.chips label{display:inline-flex;gap:5px;align-items:center;border:1px solid #c9cfda;border-radius:16px;padding:4px 10px;margin:3px;cursor:pointer;background:#fff}
+.chips label.sel{background:var(--info);border-color:#5da9ff}
+.lv button{border:1px solid #c9cfda;background:#fff;border-radius:5px;padding:3px 8px;cursor:pointer;margin-right:3px}
+.lv button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.tl{display:flex;gap:6px;align-items:flex-end;height:60px}
+.tl div{flex:1;background:#3b82c4;border-radius:3px 3px 0 0;position:relative}
+.tl span{position:absolute;bottom:-16px;left:0;right:0;text-align:center;font-size:10px;color:var(--mut)}
+.te{font-family:"Noto Sans Telugu","Nirmala UI",sans-serif}
+@media(max-width:820px){.app{flex-direction:column}nav{width:100%;display:flex;flex-wrap:wrap;padding:6px}nav h1,nav .sub,nav .grp{display:none}.role{width:100%}nav a{padding:6px 10px;border-left:0;border-bottom:3px solid transparent}nav a.on{border-bottom-color:#5da9ff}main{padding:12px}}
+</style>
+</head>
+<body>
+<div class="demo">DEMONSTRATION DATA — every name, number and date on these screens is invented for design review. Nothing here is read from, or written to, the live Sapthagiri system.</div>
+<div class="app">
+<nav id="nav"></nav>
+<main id="main"></main>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+/* ---------- synthetic data (invented) ---------- */
+const TODAY="Fri 4 Dec 2026";
+const D={
+ attToday:[
+  {cls:"Class 4",sess:"Afternoon",who:"Ms. Lakshmi (in-charge)",why:"No attendance saved; session opened 12:30",rec:["Last 5 afternoons: 4 saved, 1 missing (today)","Teacher present today (biometric 08:52)","No holiday / half-day recorded"]},
+  {cls:"Class 8",sess:"Morning",who:"Mr. Ramesh (in-charge)",why:"Not saved by 11:00 cut-off",rec:["Teacher on approved leave today","Cover teacher not assigned","Class strength 38"]},
+  {cls:"UKG",sess:"Morning",who:"Ms. Sunitha (in-charge)",why:"Saved 3 h after cut-off",rec:["First saved 12:07 (cut-off 09:30)","Genuine late entry — typed by teacher","3rd time this term"]}],
+ attYear:[
+  {cls:"Nursery",exp:292,mis:2,late:4,bulk:0,teach:"Ms. Sunitha"},{cls:"LKG",exp:292,mis:1,late:3,bulk:2,teach:"Ms. Padma"},
+  {cls:"UKG",exp:292,mis:3,late:9,bulk:0,teach:"Ms. Sunitha"},{cls:"Class 1",exp:292,mis:0,late:2,bulk:1,teach:"Ms. Anitha"},
+  {cls:"Class 4",exp:292,mis:7,late:5,bulk:12,teach:"Ms. Lakshmi"},{cls:"Class 6",exp:292,mis:4,late:6,bulk:0,teach:"Mr. Suresh"},
+  {cls:"Class 8",exp:292,mis:9,late:11,bulk:3,teach:"Mr. Ramesh"},{cls:"Class 10",exp:292,mis:1,late:1,bulk:0,teach:"Mr. Prakash"}],
+ attMonth:[["Jun",5],["Jul",6],["Aug",9],["Sep",4],["Oct",7],["Nov",6],["Dec",1]],
+ marks:[
+  {cls:"Class 6",sub:"Maths",ex:"FA-3",done:"2026-11-20",first:"2026-11-24",days:4,pct:100,t:"Mr. Suresh"},
+  {cls:"Class 7",sub:"Science",ex:"FA-3",done:"2026-11-20",first:"2026-12-02",days:12,pct:64,t:"Ms. Divya"},
+  {cls:"Class 8",sub:"Social",ex:"FA-3",done:"2026-11-21",first:"—",days:13,pct:0,t:"Mr. Ramesh"},
+  {cls:"Class 9",sub:"English",ex:"FA-3",done:"2026-11-21",first:"2026-11-23",days:2,pct:100,t:"Ms. Kavitha"},
+  {cls:"Class 10",sub:"Telugu",ex:"FA-3",done:"2026-11-22",first:"2026-12-01",days:9,pct:82,t:"Mr. Prakash"}],
+ repeat:[{t:"Mr. Ramesh",n:3,of:3,note:"Marks later than 10 days in FA-1, FA-2, FA-3"},{t:"Ms. Divya",n:2,of:3,note:"FA-2 and FA-3"}],
+ syl:[
+  {cls:"Class 6",sub:"Maths",exp:68,act:71,ex:"SA-1 on 14 Dec",t:"Mr. Suresh"},
+  {cls:"Class 7",sub:"Science",exp:70,act:44,ex:"SA-1 on 15 Dec",t:"Ms. Divya"},
+  {cls:"Class 8",sub:"Social",exp:66,act:49,ex:"SA-1 on 16 Dec",t:"Mr. Ramesh"},
+  {cls:"Class 9",sub:"English",exp:72,act:70,ex:"SA-1 on 17 Dec",t:"Ms. Kavitha"},
+  {cls:"Class 10",sub:"Telugu",exp:80,act:83,ex:"SA-1 on 18 Dec",t:"Mr. Prakash"}],
+ fee:[
+  {s:"Student A (Class 5)",due:"₹6,500",last:"26 Nov",by:"Ms. Anitha",out:"Promised",prom:"2 Dec",st:"overdue"},
+  {s:"Student B (Class 8)",due:"₹12,000",last:"21 Nov",by:"Mr. Ramesh",out:"No answer ×3",prom:"—",st:"manage"},
+  {s:"Student C (Class 2)",due:"₹4,200",last:"1 Dec",by:"Office",out:"Promised",prom:"9 Dec",st:"ok"},
+  {s:"Student D (Class 9)",due:"₹9,800",last:"—",by:"—",out:"Never contacted",prom:"—",st:"manage"}],
+ staff:[
+  {t:"Ms. Lakshmi",late:4,lm:62,unpl:1,pl:3,notice:"2 of 3 with notice",gap:"—"},
+  {t:"Mr. Ramesh",late:9,lm:180,unpl:3,pl:1,notice:"0 of 1 with notice",gap:"Absent on 3 Mondays"},
+  {t:"Ms. Divya",late:1,lm:8,unpl:0,pl:2,notice:"2 of 2 with notice",gap:"—"},
+  {t:"Mr. Suresh",late:0,lm:0,unpl:0,pl:0,notice:"—",gap:"—"}],
+ se:[{c:"Class 3",ses:"9 of 10",part:"31 / 36",lv:"Words → Sentences: 8 students"},{c:"Class 6",ses:"6 of 10",part:"22 / 40",lv:"Words → Sentences: 3 students"},{c:"Class 8",ses:"10 of 10",part:"35 / 38",lv:"Sentences → Fluent: 6 students"}],
+ fln:[{c:"Class 1",assessed:"Baseline done",found:"21 of 34",sup:13,imp:"—"},{c:"Class 2",assessed:"Baseline + Oct check",found:"26 of 36",sup:10,imp:"7 moved up a step"},{c:"Class 3",assessed:"Baseline only (Aug)",found:"30 of 35",sup:5,imp:"not re-checked in 3 months"},{c:"Class 5",assessed:"Baseline + Oct check",found:"33 of 38",sup:5,imp:"4 moved up a step"}]
+};
+const STU={id:"Demo-0417",name:"అనన్య రెడ్డి",hi:"अनन्या रेड्डी",en:"Ananya Reddy",cls:"Class 5",
+ att:[["Jun",96],["Jul",94],["Aug",92],["Sep",95],["Oct",90],["Nov",93]],
+ marks:[["Telugu",[72,78,81]],["English",[55,61,68]],["Hindi",[70,69,74]],["Maths",[60,58,52]]],
+ found:[["Reading","Reads paragraphs","Baseline Aug → Oct"],["Writing","Writes simple sentences","Oct"],["Number recognition","Up to 1000","Aug"],["Arithmetic","Subtraction with carrying","Not yet assessed"]],
+ acts:[["Drawing","Inter-school competition","Oct 2026","2nd place"],["Dance","Annual-day group item","Nov 2026","Participated"],["Assembly","Prayer leader","3 times","Participated"],["Athletics","Sports day 100 m","Nov 2026","Finalist"],["Karate","—","—","No record"]]};
+const CLASSES={"Class 3":["కావ్య","రవి కుమార్","Fatima","సాయి","Aarav","లక్ష్మి","రాహుల్","Meena"],"Class 5":["అనన్య","కార్తీక్","Zoya","దీపిక","అజయ్","Priya","హర్ష","నందిని"],"Class 7":["వంశీ","Isha","సంతోష్","పూజ","Imran","రేఖ","अर्जुन","శ్రీజ"]};
+
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const pill=(t,c)=>`<span class="pill p-${c}">${t}</span>`;
+const bar=(v,c)=>`<div class="bar"><i style="width:${Math.max(0,Math.min(100,v))}%;${c?"background:"+c:""}"></div>`;
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",3200)}
+function src(txt){return `<div class="src"><b>Data source in the real system:</b> ${txt}</div>`}
+function bars(arr){const mx=Math.max(...arr.map(a=>a[1]));return `<div class="tl" style="margin-bottom:22px">${arr.map(a=>`<div style="height:${Math.max(4,a[1]/mx*100)}%" title="${a[0]}: ${a[1]}"><span>${a[0]} ${a[1]}</span></div>`).join("")}</div>`}
+function drill(rows,cols,detFn){return `<div class="tw"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map((r,i)=>`<tr class="clk" data-i="${i}">${r.cells.map(c=>`<td>${c}</td>`).join("")}</tr><tr class="det" style="display:none"><td colspan="${cols.length}">${detFn(r,i)}</td></tr>`).join("")}</tbody></table></div><p class="note">Click a row to see the supporting records.</p>`}
+document.addEventListener("click",e=>{const tr=e.target.closest("tr.clk");if(tr){const d=tr.nextElementSibling;d.style.display=d.style.display==="none"?"table-row":"none"}});
+
+/* ---------- screens ---------- */
+const S={};
+S.home=()=>`<h2>Management home</h2><p class="lede">${TODAY} · Only things that need a decision are shown. Click any card to see the evidence.</p>
+<div class="grid g4">
+ <div class="card kpi" onclick="go('att')"><div class="l">Attendance not saved today</div><div class="v" style="color:var(--bad)">2</div><div class="t">Class 4 Afternoon, Class 8 Morning · 1 late entry</div></div>
+ <div class="card kpi" onclick="go('marks')"><div class="l">Marks overdue (&gt;7 days after exam)</div><div class="v" style="color:var(--bad)">3</div><div class="t">1 class-subject has no marks at all</div></div>
+ <div class="card kpi" onclick="go('syl')"><div class="l">Subjects behind before SA-1</div><div class="v" style="color:var(--warn)">2</div><div class="t">Class 7 Science, Class 8 Social</div></div>
+ <div class="card kpi" onclick="go('fee')"><div class="l">Fee cases for management</div><div class="v" style="color:var(--warn)">2</div><div class="t">1 never contacted · 1 unreachable ×3</div></div>
+ <div class="card kpi" onclick="go('teach')"><div class="l">Staff: repeated gaps</div><div class="v" style="color:var(--warn)">1</div><div class="t">Absent on 3 Mondays, no notice</div></div>
+ <div class="card kpi" onclick="go('sefln')"><div class="l">Foundational learners needing support</div><div class="v">33</div><div class="t">Class 3 not re-checked for 3 months</div></div>
+</div>
+<div class="grid g2" style="margin-top:12px">
+ <div class="card"><h3>Attendance sessions missed per month (this year)</h3>${bars(D.attMonth)}<p class="note">Counts class-sessions with no attendance saved. Click “Attendance” for the full academic-year audit.</p></div>
+ <div class="card"><h3>This week in one line each</h3><ul style="margin:0;padding-left:18px">
+ <li>Student attendance: <b>93.4%</b> (last week 92.8%) ${pill("steady","ok")}</li>
+ <li>FA-3 marks entered for <b>82%</b> of class-subjects ${pill("3 late","warn")}</li>
+ <li>Syllabus: <b>5</b> subjects updated this week, <b>2</b> behind plan</li>
+ <li>Fee follow-ups logged: <b>11</b> by 4 staff</li>
+ <li>Homework: <i>not part of this dashboard</i></li></ul></div>
+</div>
+${src("attendance_records, holidays, exam_marks, exam_plan, syllabus_lesson_progress, fu_contacts, TeamOffice punches via staff-attendance-api — all existing. Cards are computed; nobody types anything for this page.")}`;
+
+S.att=()=>`<h2>Attendance — exceptions and year audit</h2><p class="lede">Expected sessions come from the class calendar and the holiday list, not from guesses. Period: 15 Jun 2026 → today.</p>
+<div class="card"><h3>Today's exceptions</h3>${drill(D.attToday.map(r=>({...r,cells:[r.cls,r.sess,r.who,r.why]})),["Class","Session","Responsible","Issue"],r=>"<b>Supporting records</b><ul>"+r.rec.map(x=>`<li>${x}</li>`).join("")+"</ul>")}</div>
+<div class="card" style="margin-top:12px"><h3>Academic-year audit by class</h3>
+<div class="row"><label>Show: <select onchange="attFilter(this.value)"><option value="all">All classes</option><option value="issue">Only classes with issues</option></select></label>${pill("Late = typed by the teacher after the cut-off","info")} ${pill("Bulk/correction = entered by office or import; not counted against teacher","na")}</div>
+<div id="attYear"></div></div>
+<div class="grid g2" style="margin-top:12px"><div class="card"><h3>Repeated omissions (≥3 in a term)</h3><table><tr><th>Teacher</th><th>Missed sessions</th><th>Pattern</th></tr><tr><td>Mr. Ramesh</td><td>9</td><td>5 on Mondays</td></tr><tr><td>Ms. Lakshmi</td><td>7</td><td>Afternoons only</td></tr></table></div>
+<div class="card"><h3>Not counted as missing</h3><ul style="margin:0;padding-left:18px"><li>Sundays, holidays, closures (from the holiday list)</li><li>Half-days: only the open session is expected</li><li>Days before a class had any attendance (new sections)</li></ul></div></div>
+${src("attendance_records (att_date, class, session, marked_by, marked_at), holidays, class_incharge. NEW: first_marked_at + entry_source columns so late entries can be split into genuine vs bulk. Until they exist, the audit reports missing sessions only (reliable) and shows late entries as “unclassified”.")}`;
+function attFilter(v){const rows=D.attYear.filter(r=>v==="all"||r.mis+r.late>5);$("#attYear").innerHTML=drill(rows.map(r=>({...r,cells:[r.cls,r.teach,r.exp,r.mis,`${r.late}`,`${r.bulk}`,bar(100-r.mis/r.exp*100*10)]})),["Class","In-charge","Expected","Missing","Genuine late","Bulk / correction","Coverage"],r=>`<b>${r.cls}</b>: ${r.mis} sessions never saved, ${r.late} saved after cut-off by the teacher, ${r.bulk} entered in bulk by the office. <a href="#" onclick="return false">Open the list of dates →</a>`)}
+
+S.marks=()=>`<h2>Exams and marks entry</h2><p class="lede">How quickly marks reach the system after each exam, and who is repeatedly late.</p>
+<div class="grid g4"><div class="card kpi"><div class="l">Class-subjects with marks (FA-3)</div><div class="v">82%</div></div><div class="card kpi"><div class="l">Median days to first marks</div><div class="v">4</div></div><div class="card kpi"><div class="l">Missing entirely</div><div class="v" style="color:var(--bad)">1</div></div><div class="card kpi"><div class="l">Exam → bucket mapping</div><div class="v" style="font-size:16px">FA-3 = “Formative Assessment 3”</div><div class="t">Confirmed once by management</div></div></div>
+<div class="card" style="margin-top:12px"><h3>FA-3 — entry status (slowest first)</h3>${drill(D.marks.slice().sort((a,b)=>b.days-a.days).map(r=>({...r,cells:[r.cls,r.sub,r.t,r.done,r.first,r.days>7?pill(r.days+" days","bad"):pill(r.days+" days","ok"),bar(r.pct)+r.pct+"%"]})),["Class","Subject","Teacher","Exam ended","First marks","Turnaround","Entered"],r=>`Students with marks: ${r.pct}%. ${r.pct<100?"Missing students are listed in the class marks sheet.":""} Previous buckets: FA-1 ${r.days>7?"9":"3"} days, FA-2 ${r.days>7?"11":"4"} days.`)}</div>
+<div class="grid g2" style="margin-top:12px"><div class="card"><h3>Repeat delays (evidence, not a ranking)</h3><table><tr><th>Teacher</th><th>Late buckets</th><th>Note</th></tr>${D.repeat.map(r=>`<tr><td>${r.t}</td><td>${r.n} of ${r.of}</td><td>${r.note}</td></tr>`).join("")}</table></div>
+<div class="card"><h3>Median turnaround by exam (days)</h3>${bars([["FA-1",6],["FA-2",5],["FA-3",4],["SA-1",0]])}<p class="note">SA-1 starts 14 Dec — no marks expected yet.</p></div></div>
+${src("exam_plan (exam dates), exam_marks (bucket, entered_at, class, subject), plus a one-time exam_bucket_map table that links plan names to marks buckets. Turnaround uses the first entry time — to be verified against the marks write path before launch.")}`;
+
+S.syl=()=>`<h2>Syllabus against exams</h2><p class="lede">Is each subject where it should be for the next exam — not just a percentage complete.</p>
+<div class="card"><h3>Next exam: SA-1 (14–18 Dec)</h3>${drill(D.syl.map(r=>{const gap=r.act-r.exp;return {...r,gap,cells:[r.cls,r.sub,r.t,r.ex,r.exp+"%",r.act+"%",gap<-10?pill(gap+" pts behind","bad"):gap<0?pill("slightly behind","warn"):pill("on track","ok")]}}),["Class","Subject","Teacher","Exam","Expected by today","Actual","Status"],r=>`<div class="row"><div style="flex:1">Expected ${bar(r.exp,"#9aa7b8")}</div><div style="flex:1">Actual ${bar(r.act)}</div></div>Expected % = lessons planned for completion by today (from the lesson plan and exam scope) ÷ all lessons. Last update by teacher: ${r.gap<-10?"21 days ago":"3 days ago"}. <a href="#" onclick="return false">Open lesson list →</a>`)}</div>
+<div class="grid g2" style="margin-top:12px"><div class="card"><h3>Syllabus finished before exam</h3><table><tr><th>Exam</th><th>Class-subjects</th><th>Finished ≥ 7 days before</th></tr><tr><td>FA-3</td><td>64</td><td>52 (81%)</td></tr><tr><td>FA-2</td><td>64</td><td>47 (73%)</td></tr></table></div><div class="card"><h3>Update frequency (last 4 weeks)</h3>${bars([["W1",31],["W2",28],["W3",19],["W4",24]])}</div></div>
+${src("syllabus_lessons (target_month, lesson order), syllabus_lesson_progress (state, completed_on, updated_at), exam_plan. NEW (small): exam_syllabus_scope — for each exam × class × subject, the last lesson that must be taught; pre-filled from the exam_plan text and confirmed once per term.")}`;
+
+S.fee=()=>`<h2>Fee follow-up</h2><p class="lede">Reads the follow-up records staff already make. Nothing new to type.</p>
+<div class="grid g4"><div class="card kpi"><div class="l">Contacts this week</div><div class="v">11</div></div><div class="card kpi"><div class="l">Promises due / overdue</div><div class="v" style="color:var(--bad)">1</div></div><div class="card kpi"><div class="l">Pending, never contacted</div><div class="v">14</div></div><div class="card kpi"><div class="l">Need management</div><div class="v" style="color:var(--warn)">2</div></div></div>
+<div class="card" style="margin-top:12px"><h3>Cases</h3><div class="row"><select onchange="feeF(this.value)"><option value="all">All cases</option><option value="manage">Needs management</option><option value="overdue">Promise overdue</option></select></div><div id="feeT"></div></div>
+<div class="card" style="margin-top:12px"><h3>Contacts by staff (this month)</h3><table><tr><th>Staff</th><th>Contacts</th><th>Reached</th><th>Promises kept</th></tr><tr><td>Ms. Anitha</td><td>14</td><td>9</td><td>6 of 7</td></tr><tr><td>Mr. Ramesh</td><td>5</td><td>1</td><td>0 of 1</td></tr><tr><td>Office</td><td>9</td><td>6</td><td>4 of 5</td></tr></table></div>
+${src("fee_charges, fee_payments, fu_contacts (contacted_on, outcome, created_by). Promised date: to be confirmed whether stored; if not, one optional date field is added to the existing follow-up form.")}`;
+function feeF(v){const r=D.fee.filter(x=>v==="all"||x.st===v);$("#feeT").innerHTML=drill(r.map(x=>({...x,cells:[x.s,x.due,x.last,x.by,x.out,x.prom,x.st==="manage"?pill("Management","bad"):x.st==="overdue"?pill("Overdue","warn"):pill("On track","ok")]})),["Student","Due","Last contact","By","Outcome","Promised for","Status"],x=>`History: ${x.out}. Suggested next step: ${x.st==="manage"?"call by principal / home visit":"wait for promised date"}.`)}
+
+S.teach=()=>`<h2>Teachers — responsibilities and evidence</h2><p class="lede">One row per teacher, one place. No scores and no rankings: counts, dates and trends only.</p>
+<div class="card"><h3>Punctuality and leave (term to date)</h3>${drill(D.staff.map(r=>({...r,cells:[r.t,r.late+(r.late?` (${r.lm} min)`:""),r.unpl,r.pl,r.notice,r.gap]})),["Teacher","Late arrivals","Unplanned absences","Planned leave","Advance notice","Repeated pattern"],r=>`Late arrival = first biometric punch after shift start + grace. Student-attendance timestamps are never used. Leave notice shows only where a notice was recorded in the portal.`)}</div>
+<div class="card" style="margin-top:12px"><h3>Responsibility overview</h3><table><tr><th>Teacher</th><th>Attendance (class)</th><th>Marks entry</th><th>Syllabus</th><th>Spoken English / FLN</th></tr>
+<tr><td>Ms. Lakshmi</td><td>${pill("7 missed","warn")}</td><td>${pill("on time","ok")}</td><td>${pill("on track","ok")}</td><td>—</td></tr>
+<tr><td>Mr. Ramesh</td><td>${pill("9 missed","bad")}</td><td>${pill("3 of 3 late","bad")}</td><td>${pill("−17 pts","bad")}</td><td>—</td></tr>
+<tr><td>Ms. Divya</td><td>—</td><td>${pill("2 of 3 late","warn")}</td><td>${pill("−26 pts","bad")}</td><td>FLN checks done</td></tr>
+<tr><td>Mr. Suresh</td><td>${pill("4 missed","warn")}</td><td>${pill("on time","ok")}</td><td>${pill("on track","ok")}</td><td>—</td></tr></table></div>
+${src("staff-attendance-api (TeamOffice punches, shift, grace, adjustments), payroll_monthly, class_incharge, teaching assignments, plus the metrics on the previous screens. Advance notice: a small leave-notice record is NEW (optional, Phase 5).")}`;
+
+S.sefln=()=>`<h2>Spoken English and FLN</h2><p class="lede">Is the programme running, and are children moving up — without testing every child on everything.</p>
+<div class="grid g2"><div class="card"><h3>Spoken English — programme and participation</h3>${drill(D.se.map(r=>({...r,cells:[r.c,r.ses,r.part,r.lv]})),["Class","Sessions taught (checklist)","Students speaking (latest check)","Movement"],r=>`Sessions from the teacher's existing Spoken English checklist. Speaking levels from the monthly 3-minute class check (Silent · Words · Sentences · Fluent). Students not speaking: <a href="#" onclick="return false">list</a>.`)}</div>
+<div class="card"><h3>Foundational learning (FLN)</h3>${drill(D.fln.map(r=>({...r,cells:[r.c,r.assessed,r.found,r.sup,r.imp]})),["Class","Assessment status","At grade level","Need support","Progress"],r=>`Baseline once a year; only children below grade level are re-checked monthly; the rest twice a year. “Need support” = below grade level in reading or arithmetic.`)}</div></div>
+<div class="card" style="margin-top:12px"><h3>Who remains foundational</h3><p>33 children across Classes 1–5 are below grade level. 12 moved up at least one step since baseline. <b>Class 3</b> has not been re-checked for 3 months — 5 children at risk of being forgotten.</p></div>
+${src("Spoken English checklist ticks already in the syllabus module; NEW light data: a monthly class check (one rating per child) and an FLN ladder (5 steps per domain) using the existing Student Growth assessment engine. No programme data exists in the system today for FLN.")}`;
+
+S.stu=()=>{const s=STU;return `<h2>Student profile and annual growth report</h2><p class="lede">One page per child. Missing information is shown as “not assessed”, never as low performance.</p>
+<div class="row"><input type="text" value="${s.name}" aria-label="search student"> <select><option>Class 5</option></select> ${pill("Teacher view of own class · Management view of all","info")}</div>
+<div class="card"><div class="row" style="justify-content:space-between"><div><div style="font-size:20px;font-weight:700" class="te">${s.name}</div><div class="note te">${s.hi} · ${s.en} · ${s.cls} · ID ${s.id}</div></div><button class="btn" onclick="toast('Report opens as a printable page (not sent to parents automatically)')">Open annual report</button></div></div>
+<div class="grid g2" style="margin-top:12px">
+<div class="card"><h3>Academic</h3><div class="note">Attendance by month (%)</div>${bars(s.att)}<table><tr><th>Subject</th><th>FA-1</th><th>FA-2</th><th>FA-3</th><th>Trend</th></tr>${s.marks.map(m=>`<tr><td>${m[0]}</td>${m[1].map(x=>`<td>${x}</td>`).join("")}<td>${m[1][2]>m[1][0]?pill("▲ improving","ok"):m[1][2]<m[1][0]?pill("▼ declining","warn"):pill("steady","info")}</td></tr>`).join("")}<tr><td>Spoken English</td><td colspan="3">Words (Aug) → Sentences (Nov)</td><td>${pill("▲ improving","ok")}</td></tr></table></div>
+<div class="card"><h3>Foundational</h3><table><tr><th>Skill</th><th>Level reached</th><th>When</th></tr>${s.found.map(f=>`<tr><td>${f[0]}</td><td>${f[1]}</td><td>${f[2].startsWith("Not")?pill(f[2],"na"):f[2]}</td></tr>`).join("")}</table></div>
+<div class="card"><h3>Creative, sports and school life</h3><table><tr><th>Area</th><th>Activity</th><th>When</th><th>Result</th></tr>${s.acts.map(a=>`<tr><td>${a[0]}</td><td>${a[1]}</td><td>${a[2]}</td><td>${a[3]==="No record"?pill("no record","na"):a[3]}</td></tr>`).join("")}</table><p class="note">Entered once by the PET / activity teacher for the whole group — nobody enters per child.</p></div>
+<div class="card"><h3>Annual report preview</h3><p class="te" style="margin:0 0 6px"><b>${s.name}</b> — ${s.cls}, 2026–27</p><ul style="margin:0;padding-left:18px"><li>Attendance 93% across the year.</li><li>English and Telugu improved through the year; Maths needs attention in Term 2.</li><li>Reads paragraphs and writes simple sentences.</li><li>Won 2nd place in an inter-school drawing competition; sports-day finalist.</li><li>Arithmetic: <i>not yet assessed</i> (this is missing data, not a low score).</li></ul><p class="note">Generated as a printable web page so Telugu and Hindi names print correctly. Never sent to parents automatically; the class in-charge reviews and adds a remark first.</p></div></div>
+${src("students, student_enrollments, attendance_records, exam_marks, holistic_marks (816 existing records for Classes 6–10, read-only), Spoken English check, FLN ladder, NEW student_activities (events). Demo child is fictitious.")}`};
+
+S.pet=()=>`<h2>Activity entry (PET and activity teachers)</h2><p class="lede">One screen for a whole group. Save once; every child's profile updates.</p>
+<div class="card"><div class="row"><label>Activity <select id="petA"><option>Athletics — sports day</option><option>Karate belt grading</option><option>Dance — annual day</option><option>Music</option><option>Drawing competition</option><option>Assembly — prayer / speech</option></select></label><label>Date <input type="date" id="petD" value="2026-12-04"></label><label>Class <select id="petC" onchange="petRender()">${Object.keys(CLASSES).map(c=>`<option>${c}</option>`).join("")}</select></label><label>Result/level (optional) <select id="petL"><option value="">Participated</option><option>Finalist</option><option>1st</option><option>2nd</option><option>3rd</option><option>Yellow belt</option></select></label></div>
+<div class="row"><button class="btn sec" onclick="petAll(true)">Select whole class</button><button class="btn sec" onclick="petAll(false)">Clear</button></div>
+<div class="chips" id="petChips"></div>
+<div class="row" style="margin-top:10px"><button class="btn" onclick="petSave()">Save for selected students</button><span class="note" id="petCount"></span></div></div>
+<div class="card" id="petOut" style="margin-top:12px;display:none"></div>
+${src("NEW table student_activities (activity, date, class, student, optional result). Assembly records actual participation only — no daily attendance. The PET role is a new permission, limited to this screen.")}`;
+function petRender(){const c=$("#petC").value;$("#petChips").innerHTML=CLASSES[c].map((n,i)=>`<label class="te"><input type="checkbox" value="${n}" onchange="petUpd()">${n}</label>`).join("");petUpd()}
+function petUpd(){let n=0;document.querySelectorAll("#petChips label").forEach(l=>{const on=l.querySelector("input").checked;l.classList.toggle("sel",on);if(on)n++});$("#petCount").textContent=n+" selected"}
+function petAll(v){document.querySelectorAll("#petChips input").forEach(i=>i.checked=v);petUpd()}
+function petSave(){const sel=[...document.querySelectorAll("#petChips input:checked")].map(i=>i.value);if(!sel.length){toast("Select at least one student");return}
+ const a=$("#petA").value,l=$("#petL").value||"Participated",d=$("#petD").value;$("#petOut").style.display="block";
+ $("#petOut").innerHTML=`<h3>Saved (demonstration only)</h3><p>${sel.length} student profiles updated with <b>${a}</b> · ${l} · ${d}.</p><table><tr><th>Student</th><th>Profile now shows</th></tr>${sel.map(n=>`<tr><td class="te">${n}</td><td>${a} — ${l}, ${d}</td></tr>`).join("")}</table><p class="note">In the real system this is one write of ${sel.length} rows; nothing else to enter.</p>`;toast("Saved for "+sel.length+" students")}
+
+S.assess=()=>`<h2>Teacher assessment — Class 3, FLN reading check</h2><p class="lede">Start with “everyone at expected level”, then change only the exceptions. Takes about 3 minutes for a class.</p>
+<div class="card"><div class="row"><button class="btn sec" onclick="asAll()">Set everyone to “At level”</button><span class="note">Levels: Letters · Words · Sentences · Paragraph (grade level)</span></div>
+<table id="asT"><thead><tr><th>Student</th><th>Level today</th></tr></thead><tbody></tbody></table>
+<div class="row" style="margin-top:10px"><button class="btn" onclick="asSave()">Save assessment</button><span class="note" id="asMsg"></span></div></div>
+${src("Existing Student Growth task engine (sg_assignments → sg_tasks → sg_results, append-only), reduced to a ladder instead of 42 competencies. Only exceptions need individual taps.")}`;
+const AS={};
+function asInit(){const tb=document.querySelector("#asT tbody");tb.innerHTML=CLASSES["Class 3"].map(n=>`<tr><td class="te">${n}</td><td class="lv" data-n="${n}">${["Letters","Words","Sentences","Paragraph"].map(l=>`<button onclick="asSet('${n}','${l}')" class="${AS[n]===l?"on":""}">${l}</button>`).join("")}</td></tr>`).join("")}
+function asSet(n,l){AS[n]=l;asInit();asCount()}
+function asAll(){CLASSES["Class 3"].forEach(n=>AS[n]="Paragraph");asInit();asCount()}
+function asCount(){const k=Object.keys(AS).length,tot=CLASSES["Class 3"].length;$("#asMsg").textContent=k+" of "+tot+" set · "+Object.values(AS).filter(v=>v!=="Paragraph").length+" below level"}
+function asSave(){const k=Object.keys(AS).length,tot=CLASSES["Class 3"].length;if(k<tot){toast("Set a level for all "+tot+" students (use the first button, then change exceptions)");return}toast("Saved (demonstration) — "+Object.values(AS).filter(v=>v!=="Paragraph").length+" students flagged for support")}
+
+/* ---------- navigation ---------- */
+const NAV={Management:[["Management",[["home","Home",6],["att","Attendance"],["marks","Exams & marks"],["syl","Syllabus vs exams"],["fee","Fee follow-up"],["teach","Teachers"],["sefln","Spoken English & FLN"]]],["Students",[["stu","Student profile & report"]]]],
+ Teacher:[["My work",[["assess","Assessment (FLN / Spoken English)"],["att","Attendance status (own class)"],["marks","Marks entry status (own)"]]],["Students",[["stu","Student profile (own class)"]]]],
+ PET:[["My work",[["pet","Activity entry"]]],["Students",[["stu","Student profile (read-only)"]]]]};
+let role="Management",cur="home";
+function nav(){const n=$("#nav");n.innerHTML=`<h1>Sapthagiri School</h1><div class="sub">Redesign prototype · 3 destinations</div><div class="role">${Object.keys(NAV).map(r=>`<button class="${r===role?"on":""}" onclick="setRole('${r}')">${r}</button>`).join("")}</div>`+NAV[role].map(g=>`<div class="grp">${g[0]}</div>`+g[1].map(i=>`<a class="${i[0]===cur?"on":""}" onclick="go('${i[0]}')">${i[1]}${i[2]?`<span class="n">${i[2]}</span>`:""}</a>`).join("")).join("")}
+function setRole(r){role=r;go(NAV[r][0][1][0][0])}
+function go(id){cur=id;if(!NAV[role].some(g=>g[1].some(i=>i[0]===id))){const f=Object.keys(NAV).find(r=>NAV[r].some(g=>g[1].some(i=>i[0]===id)));if(f)role=f}
+ location.hash=id;$("#main").innerHTML=S[id]();nav();if(id==="att")attFilter("all");if(id==="fee")feeF("all");if(id==="pet")petRender();if(id==="assess"){asInit();asCount()}window.scrollTo(0,0)}
+window.addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(S[h]&&h!==cur)go(h)});
+go(S[location.hash.slice(1)]?location.hash.slice(1):"home");
+</script>
+</body>
+</html>
