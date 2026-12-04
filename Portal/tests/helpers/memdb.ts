@@ -113,8 +113,10 @@ export function makeMemDb(seed: Record<string, Row[]> = {}, opts: MemOpts = {}) 
     then(res: any, rej?: any) { return this.exec().then(res, rej) }
     violates(rows: Row[], n: Row, self?: Row) {
       for (const cols of uniq[this.t] || []) {
-        if (cols.some((c) => n[c] == null)) continue
-        if (rows.some((r) => r !== self && cols.every((c) => same(r[c], n[c])))) return cols.join(',')
+        // a column written 'name|0' is compared as coalesce(name,0) like the production unique index on (…, coalesce(supersedes_id,0))
+        const val = (r: Row, c: string) => (c.endsWith('|0') ? r[c.slice(0, -2)] ?? 0 : r[c])
+        if (cols.some((c) => !c.endsWith('|0') && n[c] == null)) continue
+        if (rows.some((r) => r !== self && cols.every((c) => same(val(r, c), val(n, c))))) return cols.join(',')
       }
       return ''
     }
