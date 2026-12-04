@@ -89,7 +89,8 @@ export function createStudentService(db: any, opts: { today?: () => string } = {
     const sc = await scope(who), year = await currentYear();
     return { isAdmin: sc.isAdmin, name: S(sc.u.name), year, today: today(), canActivity: sc.canActivity, inCharge: sc.inCharge, flnClasses: sc.isAdmin ? FLN_CLASSES : sc.inCharge.filter((c) => FLN_CLASSES.includes(c)),
       seClasses: sc.isAdmin ? [...CLASSES] : [...new Set([...sc.seClasses, ...sc.inCharge])], readOnly: !sc.isAdmin && sc.canActivity && !sc.inCharge.length && !sc.teaches.length,
-      canSeeAnyStudent: sc.isAdmin || sc.readAll || sc.inCharge.length > 0 || sc.teaches.length > 0 };
+      canSeeAnyStudent: sc.isAdmin || sc.readAll || sc.inCharge.length > 0 || sc.teaches.length > 0,
+      classes: sc.isAdmin || sc.readAll ? [...CLASSES] : [...new Set([...sc.inCharge, ...sc.teaches])] };
   };
 
   // ---------------- search / profile ----------------

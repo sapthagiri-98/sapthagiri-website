@@ -232,6 +232,12 @@
     { id: "payroll", label: "Payroll Management", icon: "payments", href: "salary-management.html", perm: "Payroll Management", mgmt: true, desc: "Salary assignments · Monthly payroll · Salary slips" },
     { id: "timetable", label: "Timetable Management", icon: "calendar_view_week", href: "timetable.html", perm: "Timetable Management", mgmt: true, desc: "Master class timetable · Drives Homework & Exams" },
     { id: "followup", label: "Fee Follow-up", icon: "support_agent", href: "class-followup.html", perm: "Fee Follow-up", fu: true, desc: "My class · Parent follow-up (no fee amounts)" },
+    /* Redesign (Blueprint §4): three destinations. The legacy MI / Weekly Verification / Student Growth entries below are hidden through
+       CONFIG.REDESIGN_HIDE_LEGACY_MENUS (reversible; pages and data are untouched). */
+    { id: "mgmthome", label: "Management Home", icon: "space_dashboard", href: "management-home.html", perm: "Management Intelligence", mgmt: true, desc: "Today's exceptions · Attendance · Marks · Syllabus · Fees · Teachers" },
+    { id: "mywork", label: "My Work", icon: "work", href: "my-work.html", perm: "Student Growth", teacherOnly: true, desc: "Your class status · Assessments" },
+    { id: "activity", label: "Activity Entry", icon: "sports_soccer", href: "my-work.html#activity", perm: "Activity Entry", explicit: true, desc: "Record sports, arts and assembly for a group" },
+    { id: "student", label: "Student", icon: "person_search", href: "student-profile.html", perm: "Student Growth", desc: "Profile · Annual growth report" },
     { id: "mi", label: "Management Intelligence", icon: "insights", href: "management-intelligence.html", perm: "Management Intelligence", mgmt: true, desc: "Weekly review · Actions · Reports" },
     { id: "weekverify", label: "Weekly Verification", icon: "task_alt", href: "weekly-verification.html", perm: "Weekly Verification", teacherOnly: true, desc: "Confirm your weekly records" },
     { id: "growth", label: "Student Growth", icon: "trending_up", href: "student-growth.html", perm: "Student Growth", desc: "Competency assessment · Growth passport" }
@@ -278,7 +284,11 @@
   function _visibleMenu(session) {
     var isMgmt = session.role === "Management", perms = session.permissions || {};
     var isMob = (window.innerWidth || document.documentElement.clientWidth || 0) < MOBILE_ADMIN_BP;
+    var hideLegacy = (CONFIG.REDESIGN_HIDE_LEGACY_MENUS !== false), showLegacy = false;
+    try { showLegacy = localStorage.getItem("pv2_show_legacy") === "1"; } catch (e) {}
     return MENU.filter(function (m) {
+      if (hideLegacy && !showLegacy && (m.id === "mi" || m.id === "weekverify" || m.id === "growth")) return false;
+      if (m.explicit) return isMgmt || perms[m.perm] === true;   // visible only when the permission was explicitly granted
       if (m.fu) return isMgmt || _fuInCharge(session);
       // Hide Users page in mobile admin view
       if (isMob && isMgmt && m.id === "usermgmt") return false;

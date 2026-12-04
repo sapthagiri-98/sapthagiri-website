@@ -49,7 +49,7 @@ export function attendanceYearAudit(rows: AttRowX[], holidays: Holiday[], o: { f
   const byClass: Record<string, any> = {}, missingAll: any[] = [];
   let expected = 0;
   for (const c of o.classes) {
-    const cl = (byClass[c] = { classCode: c, incharge: o.incharge[c] || null, expected: 0, missing: 0, genuineLate: 0, bulkOrCorrection: 0, unclassified: 0, coverage: null as number | null });
+    const cl = (byClass[c] = { classCode: c, incharge: o.incharge[c] || null, missingDates: [] as string[], expected: 0, missing: 0, genuineLate: 0, bulkOrCorrection: 0, unclassified: 0, coverage: null as number | null });
     for (let d = o.from; d <= o.to; d = addDays(d, 1)) {
       if (isOffAllDay(d, c, holidays)) continue;
       for (const ses of SESSIONS) {
@@ -57,7 +57,7 @@ export function attendanceYearAudit(rows: AttRowX[], holidays: Holiday[], o: { f
         if (d > o.today || (d === o.today && o.nowTime < CUTOFF[ses])) continue;     // not yet due
         cl.expected++; expected++;
         const s = slot.get(c + "|" + d + "|" + ses);
-        if (!s) { cl.missing++; missingAll.push({ classCode: c, date: d, session: ses, responsible: o.incharge[c] || null, term: termOf(d, o.termEnds) }); continue; }
+        if (!s) { cl.missing++; if (cl.missingDates.length < 60) cl.missingDates.push(d + " " + ses); missingAll.push({ classCode: c, date: d, session: ses, responsible: o.incharge[c] || null, term: termOf(d, o.termEnds) }); continue; }
         if (!s.firstAt || s.source === "UNCLASSIFIED") { cl.unclassified++; continue; }            // legacy or untagged: never attributed
         const fIst = istDate(new Date(s.firstAt)), fTime = istTime(new Date(s.firstAt));
         const late = fIst > d || (fIst === d && fTime > CUTOFF[ses]);
