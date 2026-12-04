@@ -273,5 +273,46 @@ window.PORTAL_CONFIG = {
 
   SUPABASE_DASH_FNS: [
     "getManagementDashboard"
+  ],
+
+  SUPABASE_FU_BASE:
+    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/followup-api",
+
+  SUPABASE_FU_FNS: [
+    "fuWhoAmI", "fuListAssignments", "fuAssignIncharge", "fuRemoveIncharge", "fuInchargeHistory",
+    "fuMyClass", "fuLogContact", "fuContactHistory",
+    "fuAdminClass", "fuAdminOverview", "fuGetPolicy", "fuSavePolicy",
+    "fuSetHold", "fuClearHold", "fuSetOverride", "fuClearOverride",
+    "fuProposeRestriction", "fuDecideRestriction", "fuAdminActivity"
+  ],
+
+  /* Management Intelligence + Weekly Verification (additive; deploy mi-api before use) */
+  SUPABASE_MI_BASE:
+    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/mi-api",
+
+  SUPABASE_MI_FNS: [
+    "miWhoAmI", "miGetSettings", "miSaveSettings", "miDashboard", "miMyVerifications", "miSubmitVerification",
+    "miActions", "miActionHistory", "miSaveAction", "miSetActionStatus", "miListReports", "miSnapshots", "miRunWeek"
+  ],
+
+  /* Student Growth Passport (additive; deploy student-growth-api before use) */
+  SUPABASE_SG_BASE:
+    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/student-growth-api",
+
+  SUPABASE_SG_FNS: [
+    "sgWhoAmI", "sgSeedLibrary", "sgGetConfig", "sgSaveConfig", "sgListCompetencies", "sgSetCompetencyActive",
+    "sgListAssignments", "sgSetAssignment", "sgSetSingleAssessor", "sgEndAssignment", "sgGenerateTasks",
+    "sgMyWork", "sgClassTasks", "sgSaveAssessments", "sgStudentPassport", "sgOverview", "sgSupportList",
+    "sgReportData", "sgSaveRemark", "sgLogReports"
   ]
 };
+
+/* LOCAL DEV ONLY: on localhost, the not-yet-deployed MI / Student Growth functions use the in-memory dev API
+   (run `npx vite-node ../scripts/dev-api.ts` from Portal/). Has no effect on any deployed host. */
+(function () {
+  var h = location.hostname;
+  if (h === "localhost" || h === "127.0.0.1") {
+    window.PORTAL_CONFIG.SUPABASE_MI_BASE = "http://localhost:8787/mi-api";
+    window.PORTAL_CONFIG.SUPABASE_SG_BASE = "http://localhost:8787/student-growth-api";
+  }
+})();

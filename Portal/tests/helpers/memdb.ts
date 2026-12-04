@@ -72,3 +72,101 @@ export function makeDb(opts: { yieldEvery?: () => Promise<void> } = {}) {
   }
   return { db, tables, files, state, BASE: BASE + 'spoken-english-pdfs/', snapshot: () => JSON.stringify(tables) }
 }
+
+// ---- Added for Management Intelligence / Student Growth tests (makeMemDb); makeDb above is unchanged. ----
+// In-memory TEST DOUBLE of the supabase-js calls used by mi-service / sg-service. Never talks to a real project.
+// Supports: select/insert/update/delete/upsert, eq neq in is gte lte gt lt, order, range, limit, single/maybeSingle,
+// unique-constraint emulation (23505) and append-only tables (update/delete rejected), like the SQL triggers.
+export interface MemOpts { unique?: Record<string, string[][]>; appendOnly?: string[]; sessions?: Record<string, Row>; autoId?: string[] }
+
+export function makeMemDb(seed: Record<string, Row[]> = {}, opts: MemOpts = {}) {
+  const tables: Record<string, Row[]> = {}
+  for (const [k, v] of Object.entries(seed)) tables[k] = v.map((r) => ({ ...r }))
+  const state = { id: 1000, audits: [] as any[], writes: [] as string[], failAudit: false, rpcCalls: [] as any[] }
+  const T = (n: string) => (tables[n] ||= [])
+  const uniq = opts.unique || {}, ro = new Set(opts.appendOnly || [])
+  const same = (a: any, b: any) => (a ?? null) === (b ?? null)
+
+  class Q {
+    f: Array<(r: Row) => boolean> = []; op = 'select'; payload: any; lim = 0; from = -1; to = -1
+    one: '' | 'single' | 'maybe' = ''; ord: Array<[string, boolean]> = []; oc = ''; ignoreDup = false
+    constructor(public t: string) {}
+    select(_c?: string) { return this }
+    insert(p: any) { this.op = 'insert'; this.payload = p; return this }
+    update(p: any) { this.op = 'update'; this.payload = p; return this }
+    delete() { this.op = 'delete'; return this }
+    upsert(p: any, o?: any) { this.op = 'upsert'; this.payload = p; this.oc = o?.onConflict || ''; this.ignoreDup = !!o?.ignoreDuplicates; return this }
+    eq(k: string, v: any) { this.f.push((r) => same(r[k], v)); return this }
+    neq(k: string, v: any) { this.f.push((r) => !same(r[k], v)); return this }
+    in(k: string, vs: any[]) { this.f.push((r) => vs.includes(r[k])); return this }
+    is(k: string, v: any) { this.f.push((r) => same(r[k], v)); return this }
+    gte(k: string, v: any) { this.f.push((r) => r[k] != null && r[k] >= v); return this }
+    lte(k: string, v: any) { this.f.push((r) => r[k] != null && r[k] <= v); return this }
+    gt(k: string, v: any) { this.f.push((r) => r[k] != null && r[k] > v); return this }
+    lt(k: string, v: any) { this.f.push((r) => r[k] != null && r[k] < v); return this }
+    order(k: string, o?: any) { this.ord.push([k, !!(o && o.ascending === false)]); return this }
+    range(a: number, b: number) { this.from = a; this.to = b; return this }
+    limit(n: number) { this.lim = n; return this }
+    single() { this.one = 'single'; return this }
+    maybeSingle() { this.one = 'maybe'; return this }
+    then(res: any, rej?: any) { return this.exec().then(res, rej) }
+    violates(rows: Row[], n: Row, self?: Row) {
+      for (const cols of uniq[this.t] || []) {
+        if (cols.some((c) => n[c] == null)) continue
+        if (rows.some((r) => r !== self && cols.every((c) => same(r[c], n[c])))) return cols.join(',')
+      }
+      return ''
+    }
+    async exec(): Promise<any> {
+      const rows = T(this.t)
+      if (this.op !== 'select') state.writes.push(this.op + ':' + this.t)
+      if ((this.op === 'update' || this.op === 'delete') && ro.has(this.t)) return { data: null, error: { message: this.t + ' is append-only' } }
+      if (this.op === 'insert' || this.op === 'upsert') {
+        const out: Row[] = []
+        for (const p of (Array.isArray(this.payload) ? this.payload : [this.payload])) {
+          if (this.op === 'upsert') {
+            const cols = this.oc ? this.oc.split(',') : ['id']
+            const ex = rows.find((r) => cols.every((c) => same(r[c], p[c])))
+            if (ex) { if (!this.ignoreDup) Object.assign(ex, p); if (!this.ignoreDup) out.push(ex); continue }
+          }
+          const n: Row = { ...p }
+          if (n.id === undefined && (opts.autoId ? opts.autoId.includes(this.t) : true) && !['sg_areas', 'sg_settings', 'mi_settings', 'fu_settings'].includes(this.t)) n.id = ++state.id
+          if (n.created_at === undefined) n.created_at = new Date(1e12 + (++state.id) * 1000).toISOString()
+          const bad = this.violates(rows, n)
+          if (bad) return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint (' + bad + ')' } }
+          rows.push(n); out.push(n)
+        }
+        return { data: this.one ? out[0] ?? null : out, error: null }
+      }
+      const m = rows.filter((r) => this.f.every((f) => f(r)))
+      if (this.op === 'update') { for (const r of m) { const n = { ...r, ...this.payload }; const bad = this.violates(rows, n, r); if (bad) return { data: null, error: { code: '23505', message: 'duplicate key (' + bad + ')' } }; Object.assign(r, this.payload) } return { data: m, error: null } }
+      if (this.op === 'delete') { for (const r of m) rows.splice(rows.indexOf(r), 1); return { data: m, error: null } }
+      let out = m.map((r) => ({ ...r }))
+      for (const [k, desc] of [...this.ord].reverse()) out.sort((a, b) => (a[k] === b[k] ? 0 : (a[k] ?? '') < (b[k] ?? '') ? -1 : 1) * (desc ? -1 : 1))
+      if (this.from >= 0) out = out.slice(this.from, this.to + 1)
+      if (this.lim) out = out.slice(0, this.lim)
+      return { data: this.one ? out[0] ?? null : out, error: this.one === 'single' && !out.length ? { message: 'no rows' } : null }
+    }
+  }
+  const db: any = {
+    from: (t: string) => new Q(t),
+    rpc: async (fn: string, a: any) => {
+      state.rpcCalls.push(fn)
+      if (fn === 'audit') {
+        if (state.failAudit) return { error: { message: 'audit down' } }
+        state.audits.push(a); T('audit_logs').push({ ts: 'x', user_name: a.p_user, action: a.p_action, entity: a.p_entity, entity_id: a.p_entity_id, module: a.p_module }); return { error: null }
+      }
+      if (fn === 'whoami') { const w = (opts.sessions || {})[a.p_token]; return { data: w || null, error: null } }
+      return { data: null, error: { message: 'unknown rpc ' + fn } }
+    },
+    storage: {
+      from: (_b: string) => ({
+        files: tables.__storage ||= [],
+        upload: async (path: string, body: any, o?: any) => { const s = T('__storage'); if (s.some((x) => x.path === path) && !o?.upsert) return { error: { message: 'exists' } }; const i = s.findIndex((x) => x.path === path); const row = { path, size: body?.length ?? body?.byteLength ?? 0, body }; if (i >= 0) s[i] = row; else s.push(row); return { error: null } },
+        createSignedUrl: async (path: string, _ttl: number) => ({ data: { signedUrl: 'https://signed.test/' + path + '?t=1' }, error: null }),
+        remove: async (paths: string[]) => { tables.__storage = T('__storage').filter((x) => !paths.includes(x.path)); return { error: null } },
+      }),
+    },
+  }
+  return { db, tables, state }
+}
