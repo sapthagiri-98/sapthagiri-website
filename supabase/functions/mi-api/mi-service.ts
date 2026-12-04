@@ -31,7 +31,7 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
   };
   async function fetchAll(table: string, cols: string, f: (q: any) => any = (q) => q): Promise<any[]> {
     const out: any[] = [];
-    for (let from = 0; ; from += 1000) { const r = must(await f(db.from(table).select(cols)).range(from, from + 999), table) || []; out.push(...r); if (r.length < 1000) break; }
+    for (let from = 0; ; from += 1000) { const r = must(await f(db.from(table).select(cols)).order("id", { ascending: true }).range(from, from + 999), table) || []; out.push(...r); if (r.length < 1000) break; }   // stable order for paging (D-009)
     return out;
   }
   async function currentYear() { const r = await db.from("fee_settings").select("value").eq("key", "CurrentYear").maybeSingle(); return S(r?.data?.value) || "2026-27"; }
@@ -279,6 +279,14 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
     },
   };
 
+  /** app.whoami() returns name/role/permissions/is_active but NOT the user id (QA defect D-002). Resolve the id from the
+   *  unique user name; if the name is missing or ambiguous leave `who` without an id (every id-based path then refuses). */
+  async function withId(who: any) {
+    if (!who || who.id || !S(who.name)) return who;
+    const r = await db.from("users").select("id").eq("name", S(who.name)).limit(2);
+    const rows = r?.data || [];
+    return rows.length === 1 ? { ...who, id: rows[0].id } : who;
+  }
   async function collectScopesFor(who: any): Promise<Scope[]> {
     if (!who?.id) return [];
     const [users, inch, slots, alias] = await Promise.all([
@@ -338,5 +346,5 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
     }
   }
 
-  return { handlers, collect, runWeek, buildMetrics, buildFindings, responsibilities };
+  return { handlers, collect, runWeek, buildMetrics, buildFindings, responsibilities, withId };
 }

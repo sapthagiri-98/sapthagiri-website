@@ -20,3 +20,6 @@ desktop.ini
 .env
 .env.local
 *.local
+qa/.tokens.json
+qa/*.log
+qa/out/

@@ -72,7 +72,19 @@ export function isOff(date: string, cls: string, session: string, hs: Holiday[])
   }
   return false;
 }
-export const workingDays = (w: { start: string; end: string }, cls: string, hs: Holiday[]) => daysOf(w).filter((d) => !isOff(d, cls, "", hs));
+/** A day is off for the WHOLE day only when a holiday covers every session (or it is a Sunday). A Morning-/Afternoon-only
+ *  holiday (production has several "Afternoon" holidays) leaves the other session working (QA defect D-004). */
+export function isOffAllDay(date: string, cls: string, hs: Holiday[]): boolean {
+  if (dow(date) === 0) return true;
+  for (const h of hs) {
+    if (date < h.date_from || date > h.date_to) continue;
+    const cl = S(h.classes), ses = S(h.session).toLowerCase();
+    const forClass = !cl || /^all$/i.test(cl) || cl.split(/[,;|]/).map(normClass).includes(cls);
+    if (forClass && (!ses || /full|both|^all/.test(ses))) return true;
+  }
+  return false;
+}
+export const workingDays = (w: { start: string; end: string }, cls: string, hs: Holiday[]) => daysOf(w).filter((d) => !isOffAllDay(d, cls, hs));
 
 // ---------------- metric type ----------------
 export interface Metric { key: string; scope: "school" | "class" | "teacher" | "subject"; scope_id: string; value: number | null; numerator?: number | null; denominator?: number | null; unit: string; formula: string; source_table: string; verification: "SYSTEM" | "VERIFIED" | "UNVERIFIED"; }

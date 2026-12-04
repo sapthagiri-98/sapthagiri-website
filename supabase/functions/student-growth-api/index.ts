@@ -22,6 +22,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return errJson("POST only");
   let body: any; try { body = await req.json(); } catch { return errJson("Invalid JSON body"); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return errJson("Invalid request body");
   const h = Object.prototype.hasOwnProperty.call(service.handlers, body.fn) ? service.handlers[body.fn] : null;
   if (!h) return errJson("Unknown function: " + body.fn);
   try {

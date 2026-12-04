@@ -26,6 +26,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return errJson("POST only");
   let body: any; try { body = await req.json(); } catch { return errJson("Invalid JSON body"); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return errJson("Invalid request body");
   const h = Object.prototype.hasOwnProperty.call(service.handlers, body.fn) ? service.handlers[body.fn] : null;
   if (!h) return errJson("Unknown function: " + body.fn);
   try {
@@ -34,13 +35,15 @@ Deno.serve(async (req) => {
       if (!secret || !safeEq(cron, secret)) return errJson("Not allowed.");
       return okJson(await h(Array.isArray(body.args) ? body.args : [], { name: "system-cron", role: "System" }));
     }
-    if (body.fn === "miRunWeek") {
+    // miRunWeek: cron (valid secret header) runs as System; WITHOUT the header it falls through to the normal session check so the
+    // Management "Generate now" button works (the handler itself enforces Management). A wrong secret is still refused (QA defect D-005).
+    if (body.fn === "miRunWeek" && cron) {
       if (!secret || !safeEq(cron, secret)) return errJson("Not allowed.");
       return okJson(await h([{ requireSchedule: body.args?.[0]?.requireSchedule, weekStart: body.args?.[0]?.weekStart }], { name: "system-cron", role: "System" }));
     }
     const token = (req.headers.get("x-session-token") || "").trim();
     const who = token ? (await db.rpc("whoami", { p_token: token })).data : null;
     if (!who || who.is_active === false) return errJson("Not signed in or session expired.");
-    return okJson(await h(Array.isArray(body.args) ? body.args : [], who));
+    return okJson(await h(Array.isArray(body.args) ? body.args : [], await service.withId(who)));
   } catch (e) { return errJson(String((e as any)?.message || e)); }
 });

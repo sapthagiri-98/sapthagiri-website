@@ -89,9 +89,10 @@ export function makeMemDb(seed: Record<string, Row[]> = {}, opts: MemOpts = {}) 
 
   class Q {
     f: Array<(r: Row) => boolean> = []; op = 'select'; payload: any; lim = 0; from = -1; to = -1
-    one: '' | 'single' | 'maybe' = ''; ord: Array<[string, boolean]> = []; oc = ''; ignoreDup = false
+    one: '' | 'single' | 'maybe' = ''; ord: Array<[string, boolean]> = []; oc = ''; ignoreDup = false; sel: string[] | null = null
     constructor(public t: string) {}
-    select(_c?: string) { return this }
+    // Like PostgREST, a read returns ONLY the requested columns (a double that returns whole rows hides "column not selected" bugs: QA defect D-010).
+    select(c?: string) { if (c && c.trim() !== '*') this.sel = c.split(',').map((x) => x.trim()).filter(Boolean); return this }
     insert(p: any) { this.op = 'insert'; this.payload = p; return this }
     update(p: any) { this.op = 'update'; this.payload = p; return this }
     delete() { this.op = 'delete'; return this }
@@ -145,6 +146,9 @@ export function makeMemDb(seed: Record<string, Row[]> = {}, opts: MemOpts = {}) 
       for (const [k, desc] of [...this.ord].reverse()) out.sort((a, b) => (a[k] === b[k] ? 0 : (a[k] ?? '') < (b[k] ?? '') ? -1 : 1) * (desc ? -1 : 1))
       if (this.from >= 0) out = out.slice(this.from, this.to + 1)
       if (this.lim) out = out.slice(0, this.lim)
+      if (this.sel && this.op === 'select') { const cols = this.sel; out = out.map((r) => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]))) }
+      // PostgREST: .single()/.maybeSingle() fail when MORE than one row matches (code PGRST116) — QA defect D-008 hid behind a lenient double.
+      if (this.one && out.length > 1) return { data: null, error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' } }
       return { data: this.one ? out[0] ?? null : out, error: this.one === 'single' && !out.length ? { message: 'no rows' } : null }
     }
   }

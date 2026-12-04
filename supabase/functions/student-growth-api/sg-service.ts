@@ -31,7 +31,7 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
   async function fetchAll(table: string, cols: string, f: (q: any) => any = (q) => q): Promise<any[]> {
     const out: any[] = [];
     for (let from = 0; ; from += 1000) {
-      const r = must(await f(db.from(table).select(cols)).range(from, from + 999), table) || [];
+      const r = must(await f(db.from(table).select(cols)).order(table === "sg_competency_grades" ? "competency_id" : "id", { ascending: true }).range(from, from + 999), table) || [];   // stable order: unordered range paging can skip/duplicate rows (D-009)
       out.push(...r); if (r.length < 1000) break;
     }
     return out;
@@ -60,9 +60,11 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
   }
   async function roster(classCode: string, year: string) {
     const enr = await fetchAll("student_enrollments", "id,student_uuid,class,enrollment_type,leaving_date,roll_number", (q) => q.eq("academic_year", year));
+    // The student's LATEST enrolment row for the year decides their class (a student moved 5 -> 6 appears only in 6).
+    // Filtering by class BEFORE taking the latest row made such a student appear in both classes (QA defect D-006).
     const latest: Record<string, any> = {};
-    for (const e of enr.filter((e: any) => normClass(e.class) === classCode).sort((a: any, b: any) => b.id - a.id)) { const u = S(e.student_uuid); if (u && !latest[u]) latest[u] = e; }
-    const uuids = Object.keys(latest).filter((u) => !enrInactive(latest[u]));
+    for (const e of [...enr].sort((a: any, b: any) => b.id - a.id)) { const u = S(e.student_uuid); if (u && !latest[u]) latest[u] = e; }
+    const uuids = Object.keys(latest).filter((u) => normClass(latest[u].class) === classCode && !enrInactive(latest[u]));
     if (!uuids.length) return [];
     const studs = await chunked<any>(uuids, 150, async (p) => must(await db.from("students").select("student_uuid,student_id,name,is_active,roll_no").in("student_uuid", p), "students") || []);
     return studs.filter((s: any) => s.is_active !== false)
@@ -319,7 +321,7 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
     const assessedOn = S(p?.assessedOn) && isIso(p.assessedOn) && p.assessedOn <= t ? p.assessedOn : t;
     const toResult: any[] = [], absentIds: number[] = [], skipped: any[] = [];
     // latest effective result per task (for corrections)
-    const priors = await chunked<any>(ids, 200, async (part) => must(await db.from("sg_results").select("id,task_id,supersedes_id,level").in("task_id", part), "results") || []);
+    const priors = await chunked<any>(ids, 200, async (part) => must(await db.from("sg_results").select("id,task_id,supersedes_id,level,assessed_on").in("task_id", part), "results") || []);
     for (const e of entries) {
       const k: any = taskBy.get(Number(e.taskId));
       if (!k) { skipped.push({ taskId: e.taskId, reason: "Unknown task" }); continue; }
@@ -336,7 +338,15 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
       if (prev && prev.level === e.level && !S(e.observation)) continue;      // unchanged
       toResult.push({ task_id: k.id, academic_year: k.academic_year, student_uuid: k.student_uuid, class_code: k.class_code, competency_id: k.competency_id, cycle_id: k.cycle_id, cycle_kind: cy.kind, level: e.level, observation: clip(e.observation, 300) || null, assessed_on: assessedOn, assessor_id: u?.id ?? null, assessor_name: S(who.name), supersedes_id: prev ? prev.id : null });
     }
-    if (toResult.length) for (let i = 0; i < toResult.length; i += 400) must(await db.from("sg_results").insert(toResult.slice(i, i + 400)), "save results");
+    // A unique index (task_id, supersedes_id) makes identical concurrent submissions collapse to one row (QA defect D-007).
+    // On a unique violation fall back to row-by-row inserts and ignore only the duplicates.
+    const dupTasks = new Set<number>();
+    for (let i = 0; i < toResult.length; i += 400) {
+      const part = toResult.slice(i, i + 400), r = await db.from("sg_results").insert(part);
+      if (!r.error) continue;
+      if (r.error.code !== "23505") throw new Error("save results: " + r.error.message);
+      for (const row of part) { const x = await db.from("sg_results").insert(row); if (x.error) { if (x.error.code !== "23505") throw new Error("save results: " + x.error.message); dupTasks.add(row.task_id); } }
+    }
     const doneIds = toResult.map((r) => r.task_id);
     if (doneIds.length) must(await db.from("sg_tasks").update({ status: "DONE", status_by: S(who.name), status_at: new Date().toISOString() }).in("id", doneIds), "task status");
     if (absentIds.length) {
@@ -356,7 +366,7 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
     const results = await fetchAll("sg_results", "id,task_id,student_uuid,competency_id,cycle_id,cycle_kind,level,observation,assessed_on,assessor_name,supersedes_id", (q) => q.eq("student_uuid", studentUuid).eq("academic_year", year));
     const tasks = await fetchAll("sg_tasks", "id,cycle_id,competency_id,status", (q) => q.eq("student_uuid", studentUuid).eq("academic_year", year));
     const gradeBy = new Map(L.grades.filter((g: any) => g.class_code === cls).map((g: any) => [g.competency_id, g]));
-    const inch = must(await db.from("class_incharge").select("user_name").eq("class_code", cls).eq("active", true).maybeSingle(), "in-charge");
+    const inch = (must(await db.from("class_incharge").select("user_name").eq("class_code", cls).eq("active", true).order("is_primary", { ascending: false }).order("id", { ascending: true }).limit(1), "in-charge") || [])[0] || null;   // maybeSingle() threw when a class had 2 active in-charges (D-008)
     const asg = await assignmentsOf(year);
     const competencies = L.comps.filter((c: any) => c.active !== false && gradeBy.has(c.id)).sort((a: any, b: any) => a.sort_order - b.sort_order).map((c: any) => {
       const rs = (results as any[]).filter((r) => r.competency_id === c.id), pr = progressOf(rs as any), ts = tasks.filter((k: any) => k.competency_id === c.id);
