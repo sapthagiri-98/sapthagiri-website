@@ -5,7 +5,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createStudentGrowthService } from "./sg-service.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  { auth: { persistSession: false }, db: { schema: "app" } });
+  { auth: { persistSession: false }, db: { schema: "app" },
+    // QA D-012: a hung database/storage call must fail fast with a clean error instead of holding the request open.
+    global: { fetch: (input: any, init: any = {}) => fetch(input, { ...init, signal: init.signal ?? AbortSignal.timeout(30000) }) } });
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-session-token, x-cron-secret",
