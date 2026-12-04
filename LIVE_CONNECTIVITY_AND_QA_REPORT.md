@@ -4,6 +4,59 @@ Date: 2026-12-04. Project `denmdonkbmcmqfxlunpy`. **Only read-only SQL (SELECT) 
 
 Status vocabulary: VERIFIED LIVE (checked against the real database) · VERIFIED LOCALLY ONLY (in-memory/test double) · NOT DEPLOYED · BLOCKED · FAILED.
 
+## A. POST-DEPLOYMENT LIVE VERIFICATION (2026-12-04, supersedes the "NOT DEPLOYED" statuses in §1–§20 below)
+Scope: both migrations are applied and both Edge Functions are deployed (see `SUPABASE_EDGE_FUNCTION_DEPLOYMENT_REPORT.md`). This section records what was checked **from the cloud session without any user login**. No production data was created or modified by these checks (only SELECTs and unauthenticated/rejected API calls; verified afterwards: all 18 `mi_*`/`sg_*` tables still have 0 rows). Cron: 0 jobs. `MI_CRON_SECRET`: not set.
+
+Result in one line: **deployed and authentication/RLS boundaries verified live; the authenticated data paths (Management dashboard figures, class rosters through the API, teacher denial) are NOT yet verified because they need a real portal session.** The owner-run steps are in `LIVE_VERIFICATION_CHECKLIST.md`; the SQL in `supabase/ops/mi_sg_live_diagnostics.sql`.
+
+### A-1 Status table
+| Item | Status |
+|---|---|
+| `mi-api`, `student-growth-api` deployed, v1, ACTIVE, `verify_jwt` on | **VERIFIED LIVE** (function list) |
+| Request without JWT rejected (401 `Missing authorization header`) | **VERIFIED LIVE** |
+| Anon key + no/invalid `x-session-token` → "Not signed in or session expired." (`miDashboard`, `sgGetConfig`) | **VERIFIED LIVE** |
+| Cron-only functions (`miRunWeek`, `sgCronGenerate`) refused without secret → "Not allowed." | **VERIFIED LIVE** |
+| Functions boot and reach the database (the session check calls `app.whoami` on the live DB) | **VERIFIED LIVE** (indirectly: a DB error would not return the normal sign-in message) |
+| 18 tables exist, RLS enabled + forced, 0 policies, 0 grants to `anon`/`authenticated`, bucket `mi-reports` private | **VERIFIED LIVE** (catalog queries) |
+| Management sees MI / SG data; figures equal source tables | **NOT VERIFIED** (needs Management session) |
+| Teacher denied on Management endpoints ("Management only." is the server text) | **VERIFIED LOCALLY ONLY** (needs teacher session live) |
+| 13 class rosters returned by the API with real names | **NOT VERIFIED** through the API; expected counts below are **VERIFIED LIVE against the database** |
+| SG assessment history, baseline preservation, missing/absent handling | **VERIFIED LOCALLY ONLY** — cannot be tested live without writing permanent student records (SG tables are empty; results are append-only) |
+| MI weekly run / snapshots / PDF+PPTX in storage | **NOT TESTED** (writes data; cron secret not set) |
+| Cron jobs | **NOT ENABLED** (by instruction) |
+
+### A-2 Security probes (live, no login)
+| Probe | Result |
+|---|---|
+| REST read of `mi_settings`, `mi_snapshots`, `mi_actions`, `sg_results`, `sg_tasks`, `sg_competencies` in schema `app` with the **anon key** | HTTP 401, Postgres `42501` permission denied for all six |
+| Same tables via the default `public` profile | HTTP 404 `PGRST205` (not exposed) |
+| `pg_policies` for new tables / grants to `anon`,`authenticated` | 0 / 0 |
+| Roles: users with explicit MI/Verification/Growth permission entries | 0 of 26 active — role defaults apply (Management: MI + Growth; Teacher: Weekly Verification + Growth). Server-side `requireAdmin` returns "Management only." |
+| Service-role key in `Portal/*` | Not re-grepped this session; unchanged since last grep (only the anon JWT) |
+
+### A-3 Independent expected values (from source tables, SELECT only)
+| Domain | Value the dashboard must show | Source |
+|---|---|---|
+| Attendance 23–28 Nov 2026 | 1,612 P / 318 A of 1,930 marks = **83.5%**; 5 marked days (23,25,26,27,28 Nov; 24 Nov holiday has no marks and is excluded); previous week 16–21 Nov **84.1%** (1,957 P / 369 A) | `attendance_records`, `holidays` |
+| Attendance by class (P/A/%) | Nursery 101/49/67.3 · LKG 98/42/70.0 · UKG 126/34/78.8 · 1: 136/24/85.0 · 2: 74/36/67.3 · 3: 140/10/93.3 · 4: 194/16/92.4 · 5: 108/12/90.0 · 6: 90/10/90.0 · 7: 119/21/85.0 · 8: 161/19/89.4 · 9: 121/29/80.7 · 10: 144/16/90.0 | same |
+| Bands (critical <75, high <85, attention <90 — strict `<` in `attendanceBand`) | CRITICAL: 2, Nursery, LKG · HIGH: UKG, 9 · ATTENTION: 1, 7, 8 · OK: 3, 4, 5, 6, 10 | engine code + above |
+| Fees 23–28 Nov | **₹1,22,300** (14 non-void receipts); year to date collected ₹36,99,818 vs charges ₹1,09,55,447 | `fee_payments`, `fee_charges` |
+| Current week 30 Nov–4 Dec (partial) | attendance **87.3%** (1,685 P / 245 A, 5 days); fees ₹45,700 (7 receipts) | same |
+| Marks data quality | **20** rows without score and not absent | `exam_marks` |
+| Homework | 344 entries in 23–28 Nov; timetable source `hw_timetable` = 654 rows | `homework_entries` |
+| Roster (open 2026-27 enrolments, active students, latest enrolment row per student) | Nursery 15, LKG 14, UKG 16, 1: 16, 2: 11, 3: 15, 4: 21, 5: 12, 6: 10, 7: 14, 8: 18, 9: 15, 10: 16 = **193**; 3 students lack an enrolment roll number (Nursery 2, class 7: 1) | `student_enrollments`, `students` |
+These match the earlier figures in §7/§13; the roster query now uses the exact service rule (including enrollment-type exclusions) and still gives 193. They are database facts, **not** yet compared with API output.
+
+### A-4 What is still untested and why
+1. Every Management-only endpoint with real data (needs a Management session; owner declines to share one — use the checklist).
+2. Teacher-denial and teacher-scope paths live (needs teacher sessions).
+3. Anything that needs a write: SG library, tasks, assessments (history/baseline/missing handling), MI run/reports, action tracker, verification submissions.
+4. Rendering of weekly PDF/PPTX in the Deno runtime and Storage upload.
+
+---
+
+> Sections 1–20 below are the pre-deployment record and are kept for history; where they say NOT DEPLOYED, section A applies.
+
 ## 1. Executive summary
 - The "random student names" were **synthetic fixture students from the local in-memory dev API**. I had added a localhost override to `Portal/config.js` (in the previous task, to cure "Failed to fetch") that silently sent every MI/SG call on localhost to `scripts/dev-api.ts`. That was a design error: it should never have been the default. **Fixed**: the dev API is now opt-in (`?devapi=1`, localhost only), shows a permanent red "DEVELOPMENT DATA" banner, and is impossible on any non-localhost host.
 - The real backends are **NOT DEPLOYED**: `mi-api` and `student-growth-api` are absent from the project's Edge Function list, and no `mi_*`/`sg_*` tables exist. Therefore **no MI or SG endpoint is VERIFIED LIVE**. With the dev API off, both pages now show *"Unable to load school data. Please check the connection or contact the administrator."* and no data.
