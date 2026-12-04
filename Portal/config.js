@@ -325,8 +325,14 @@ window.PORTAL_CONFIG = {
   window.PORTAL_CONFIG.SUPABASE_SG_BASE = "http://localhost:8787/student-growth-api";
   document.addEventListener("DOMContentLoaded", function () {
     var b = document.createElement("div");
-    b.textContent = "DEVELOPMENT DATA — synthetic students, not the live school database";
+    b.textContent = "DEVELOPMENT DATA — synthetic students, not the live school database  |  Sign in as: ";
     b.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#b91c1c;color:#fff;font:700 12px/1 system-ui;padding:6px 10px;text-align:center";
+    /* Dev-only role switcher (these tokens exist only in scripts/dev-api.ts's in-memory fixtures; the server resolves each one to a real fixture user). */
+    [["Management", "Principal", "Management", "tok-admin"], ["Teacher 1", "Padmaja", "Teacher", "tok-t2"], ["Teacher 2", "Neelima", "Teacher", "tok-t3"], ["No SG access", "Padma", "Teacher", "tok-off"], ["Bad session", "Nobody", "Teacher", "tok-invalid"]].forEach(function (u) {
+      var a = document.createElement("button"); a.textContent = u[0]; a.style.cssText = "margin-left:6px;padding:2px 8px;font:700 11px system-ui;cursor:pointer";
+      a.onclick = function () { sessionStorage.setItem("pv2_session", JSON.stringify({ name: u[1], role: u[2], permissions: u[3] === "tok-off" ? { "Student Growth": false } : {}, token: u[3] })); location.reload(); };
+      b.appendChild(a);
+    });
     document.body.appendChild(b);
   });
 })();
