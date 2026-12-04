@@ -73,3 +73,27 @@ Feature-flag by role. Management first, read-only, in shadow beside the existing
 ## 7. Unresolved items for the owner (do not block approval)
 
 Cut-off times (G5); confirmation of plan→bucket mapping (G2); whether to add the optional leave notice; who is the first PET user; whether the owner wants TeamOffice credential rotation done in P1.
+
+## 8. Implementation status (branch `claude/redesign-implementation`; nothing deployed to production)
+
+### Completed (built and tested locally on synthetic data)
+- **P1 Integrity (code + migration):** `20261206_redesign_foundation.sql` with rollback — `first_marked_at`/`entry_source` (INSERT-only trigger; history never back-filled), `first_entered_at` for marks, `exam_bucket_map`, `exam_syllabus_scope` (table only), activity types/activities, `se_checks` (append-only, unique supersession chain), `student_report_releases`, FLN seed in existing `sg_*` tables. Verified on a disposable Postgres 16: apply, re-apply, rollback, re-apply; triggers, constraint, RLS/grants, append-only and duplicate-head rejection checked.
+- **P2/P3 Management Home** (`management-home.*`, `rdHome/rdAttendance/rdMarks/rdSyllabus/rdFees/rdTeachers/rdSpokenFln/rdExamMap*`): all seven views render in a real browser; homework excluded; unavailable gates show "Not available".
+- **P4 Student + PET:** `student-profile.*` (search, three-strand profile, A4 report with remark, deliberate release; verified A4 print, 1 page, Telugu names, no horizontal overflow at 390 px), PET bulk activity entry.
+- **P5 Spoken English + FLN:** `my-work.*` (baseline / monthly-exceptions, Spoken English checks).
+- **P6 Navigation:** role-based menu; legacy MI/WV/SG hidden via `REDESIGN_HIDE_LEGACY_MENUS` (reversible).
+- Tests: 62 new unit tests; full suite 386 pass / 1 known pre-existing failure.
+
+### Pending
+- Production migration, function deploys, frontend publish, permission grant (all need owner approval) — see `DEPLOYMENT_INSTRUCTIONS_AND_VERIFICATION.md`.
+- Gates still assumptions: G1 marks `entered_at` semantics (Medium reliability fallback), G5 cut-offs (11:00 / 15:30 IST), G6 staff late minutes vs existing page, G7 teaching-assignment accuracy.
+- Not built: `exam_syllabus_scope` editing UI; leave notices (deferred, not justified yet); automated Playwright E2E suite (browser checks were manual via dev server); independent SQL cross-check of metrics against live-shaped data; Deno type-check.
+
+### Blocked on owner
+- Confirm plan→bucket mapping (on screen); grant PET "Activity Entry"; review FLN ladder wording; TeamOffice credential rotation and patch deploy (`security/STAFF_ATTENDANCE_CREDENTIAL_REMEDIATION.md`).
+
+### Document conflicts and how they were resolved (Blueprint wins)
+- FLN ladder: Blueprint says 5 steps, implementation uses the 4-level ladder already in the SG engine (Not yet / Learning / At grade level / Beyond); flagged for owner review.
+- Spoken English adherence uses lesson progress as in the Blueprint; level scale SILENT/WORDS/SENTENCES/FLUENT.
+- Fee follow-up due-date rule: no new due-date field; uses existing `fu_contacts` promised dates.
+- Staff window: 3 months. Leave notices: deferred.
