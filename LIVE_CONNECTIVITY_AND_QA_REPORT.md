@@ -16,7 +16,8 @@ Result in one line: **deployed and authentication/RLS boundaries verified live; 
 | Request without JWT rejected (401 `Missing authorization header`) | **VERIFIED LIVE** |
 | Anon key + no/invalid `x-session-token` → "Not signed in or session expired." (`miDashboard`, `sgGetConfig`) | **VERIFIED LIVE** |
 | Cron-only functions (`miRunWeek`, `sgCronGenerate`) refused without secret → "Not allowed." | **VERIFIED LIVE** |
-| Functions boot and reach the database (the session check calls `app.whoami` on the live DB) | **VERIFIED LIVE** (indirectly: a DB error would not return the normal sign-in message) |
+| Functions boot and load their imports | **VERIFIED LIVE** (they answer with their own JSON errors). |
+| Functions can reach the database with the service role | **NOT VERIFIED**: an invalid token and a database error both return the same "Not signed in…" text, so the unauthenticated probes do not prove it. First proof will be a Management call returning data. |
 | 18 tables exist, RLS enabled + forced, 0 policies, 0 grants to `anon`/`authenticated`, bucket `mi-reports` private | **VERIFIED LIVE** (catalog queries) |
 | Management sees MI / SG data; figures equal source tables | **NOT VERIFIED** (needs Management session) |
 | Teacher denied on Management endpoints ("Management only." is the server text) | **VERIFIED LOCALLY ONLY** (needs teacher session live) |
