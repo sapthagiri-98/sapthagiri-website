@@ -16,7 +16,7 @@ const unique = { ...(MI_UNIQUE as any), ...(SG_UNIQUE as any) }
 const m = makeMemDb(seed(), { unique, appendOnly: ['mi_snapshots', 'mi_action_history', 'sg_results'], sessions: SESSIONS })
 const mi = createMiService(m.db, { render: render.renderWeekly })
 const sg = createStudentGrowthService(m.db)
-const admin = SESSIONS['tok-admin']
+const admin = SESSIONS['tok-admin']   // default for any unknown token; tokens tok-t2 / tok-t3 / tok-dtp / tok-off act as those test users
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-session-token, x-cron-secret', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json' }
 
 http.createServer(async (req, res) => {
@@ -26,6 +26,6 @@ http.createServer(async (req, res) => {
   try {
     const body = JSON.parse(raw || '{}'), svc: any = (req.url || '').includes('student-growth') ? sg : mi
     if (!Object.prototype.hasOwnProperty.call(svc.handlers, body.fn)) return send({ ok: false, error: 'Unknown function: ' + body.fn })
-    send({ ok: true, data: await svc.handlers[body.fn](Array.isArray(body.args) ? body.args : [], admin) })
+    send({ ok: true, data: await svc.handlers[body.fn](Array.isArray(body.args) ? body.args : [], (SESSIONS as any)[String(req.headers['x-session-token'] || '')] || admin) })
   } catch (e: any) { send({ ok: false, error: String(e?.message || e) }) }
 }).listen(8787, () => console.log('dev API on http://localhost:8787  (/mi-api, /student-growth-api) - in-memory test data'))

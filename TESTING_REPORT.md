@@ -1,6 +1,6 @@
 # Testing report
 
-Run: `cd Portal && npx vitest run` (vitest + jsdom, free). Result on the final tree: **400 passed, 2 failed (402)** in 24 files.
+Run: `cd Portal && npx vitest run` (vitest + jsdom, free). Result on the final tree: **402 passed, 2 failed (404)** in 24 files.
 
 ## The 2 failures are pre-existing
 Both are in `tests/followup-checkbox-ui.test.ts` (Fee Follow-up checkbox visibility / User Management list) - an untracked test of the earlier Fee Follow-up work, unrelated to this change; not touched.
@@ -25,3 +25,20 @@ Fixtures cover all 13 classes (Nursery-10) and contain **no production data**.
 
 ## Incident note
 While adding the test double, `tests/helpers/memdb.ts` was briefly overwritten, which broke `spoken-service.test.ts` (`makeDb`). Fixed: the original `makeDb` is restored byte-for-byte from git and `makeMemDb` is appended; the full suite confirms.
+
+## Live QA pass against the local dev API (2026-12-04)
+Environment: `scripts/dev-api.ts` (in-memory, port 8787) + `python -m http.server 8080`. Production Supabase was not touched.
+
+Defects found and fixed:
+1. SG "Generate tasks" toast showed raw JSON - now a readable sentence.
+2. SG save toast omitted absent entries - now "Saved N assessment(s), M marked absent."
+3. Annual PDF printed "[object Object]" for completion and support note - fixed, uses real `completion.pct` / `support.reason`.
+4. Annual PDF looked up areas by name but data carries codes - fixed.
+5. Competencies beyond page capacity were silently dropped - compact rows plus an explicit overflow notice.
+6. Passport `assessor` was null - now the latest effective result's assessor.
+7. Weekly Verification endpoints checked the wrong permission - now "Weekly Verification" (test added).
+8. MI fee section reported as available when fee tables were empty - fixed.
+
+Verified OK: MI metrics vs hand-computed fixtures, all 11 MI tabs render, Weekly Verification (note required unless CONFIRMED, scope and window enforced, upsert), teacher authorisation matrix, SG generate/save/absent/trend/regression/support list.
+
+Residual risks: functions/migrations not deployed to real Supabase; Deno `npm:` rendering unverified; PDFs are Latin-1 only; PDF visual layout not rasterised (text verified via content streams).

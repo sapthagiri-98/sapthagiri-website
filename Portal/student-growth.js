@@ -115,7 +115,7 @@
         "<div class='x-card'><h4>Competency library</h4><p class='x-muted'>A starter library covering Telugu, English, Hindi, Mathematics and Spoken English for Nursery–Class 10. It is not official SCERT-aligned content; review and disable what does not fit.</p><button class='x-btn' id='cL'>Install starter library</button> <button class='x-btn' id='cGen'>Generate due assessment tasks</button></div>";
       $("cS").onclick = function () { P.api("sgSaveConfig", [Object.assign({}, c, { rolloutStart: $("cR").value, yearEnd: $("cE").value, termEnds: $("cT").value.split(",").map(function (x) { return x.trim(); }).filter(Boolean), windowDays: Number($("cW").value), rotationGroups: Number($("cG").value) })]).then(function () { toast("Saved."); }).catch(function (e) { toast(e.message, false); }); };
       $("cL").onclick = function () { P.api("sgSeedLibrary", []).then(function (x) { toast(x.seeded ? "Installed " + x.competencies + " competencies." : x.message); }).catch(function (e) { toast(e.message, false); }); };
-      $("cGen").onclick = function () { P.api("sgGenerateTasks", []).then(function (x) { toast("Tasks ready: " + JSON.stringify(x).slice(0, 120)); }).catch(function (e) { toast(e.message, false); }); };
+      $("cGen").onclick = function () { P.api("sgGenerateTasks", []).then(function (x) { toast(x.note || ((x.tasksCreated || 0) + " new assessment task(s) created in " + ((x.cycles || []).length) + " window(s).")); }).catch(function (e) { toast(e.message, false); }); };
     });
   }
   function reports(el) {

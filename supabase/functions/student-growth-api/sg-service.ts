@@ -344,7 +344,7 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
       if (stillOpen.length) must(await db.from("sg_tasks").update({ status: "ABSENT", status_by: S(who.name), status_at: new Date().toISOString() }).in("id", stillOpen), "task status");
     }
     await audit(who, "SAVE_ASSESSMENTS", "sg_results", p?.classCode || "", null, { saved: toResult.length, absent: absentIds.length, skipped: skipped.length });
-    return { saved: toResult.length, absent: absentIds.length, skipped, message: `Saved ${toResult.length} assessment(s).` };
+    return { saved: toResult.length, absent: absentIds.length, skipped, message: `Saved ${toResult.length} assessment(s)` + (absentIds.length ? `, ${absentIds.length} marked absent.` : ".") };
   };
 
   // ---------------- passport ----------------
@@ -364,7 +364,7 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
       return { id: c.id, code: c.code, area: c.area_code, name: c.name, isCore: c.is_core !== false, baseline: pr.baseline, current: pr.current, trend: pr.trend, regressed: pr.regressed, points: pr.points,
         observation: effective.length ? (rs.find((r) => r.id === effective[effective.length - 1].id) || {}).observation || "" : "",
         taskStatus: pr.current ? "ASSESSED" : ts.some((k: any) => k.status === "ABSENT") ? "ABSENT" : ts.length ? "PENDING" : "NOT_ASSESSED",
-        assessor: asg.find((a) => a.class_code === cls && a.area_code === c.area_code && a.valid_from <= today() && (!a.valid_to || a.valid_to >= today()) && (a.competency_id === c.id || a.competency_id == null))?.user_name || null,
+        assessor: (effective.length ? (rs.find((r) => r.id === effective[effective.length - 1].id) || {}).assessor_name : null) || asg.find((a) => a.class_code === cls && a.area_code === c.area_code && a.valid_from <= today() && (!a.valid_to || a.valid_to >= today()) && (a.competency_id === c.id || a.competency_id == null))?.user_name || null,
         support: needsSupport(pr, c.is_core !== false) };
     });
     const rem = extra.remarks ? must(await db.from("sg_remarks").select("teacher_remark,principal_remark").eq("academic_year", year).eq("student_uuid", studentUuid).maybeSingle(), "remarks") : null;

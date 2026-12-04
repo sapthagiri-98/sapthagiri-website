@@ -114,6 +114,16 @@ describe('permissions', () => {
   })
 })
 
+describe('Weekly Verification permission switch', () => {
+  it('a teacher whose "Weekly Verification" permission is off cannot read or submit verifications server-side', async () => {
+    const t = mk(SAT_2100); const off = { ...SES['tok-t2'], permissions: { 'Weekly Verification': false } }; const h = t.svc.handlers as any
+    await expect(h.miMyVerifications([WK], off)).rejects.toThrow(/switched off/)
+    await expect(h.miSubmitVerification([{ weekStart: WK, classCode: 'Nursery', area: 'ATTENDANCE', status: 'CONFIRMED' }], off)).rejects.toThrow(/switched off/)
+    expect((await h.miWhoAmI([], off)).hasVerification).toBe(false)
+    expect((await h.miMyVerifications([WK], SES['tok-t2'])).items.length).toBeGreaterThan(0)
+  })
+})
+
 describe('actions tracker', () => {
   it('creates, tracks history, derives OVERDUE, carries forward, requires remarks to close/defer', async () => {
     const t = mk(SAT_2205); const a = await t.call('miSaveAction', [{ description: 'Fix Nursery attendance marking', ownerUserId: 2, priority: 'HIGH', dueDate: '2026-11-25', meetingWeek: WK }], 'tok-admin')

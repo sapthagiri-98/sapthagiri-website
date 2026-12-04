@@ -6,6 +6,8 @@
   "use strict";
   var MAROON = "800000", INK = "222222", GREY = "666666", LINE = "CCCCCC";
   var AREAS = ["Telugu", "English", "Hindi", "Mathematics", "Spoken English"];
+  var AREA_OF = { TEL: "Telugu", ENG: "English", HIN: "Hindi", MAT: "Mathematics", SPK: "Spoken English" };
+  function aOf(c) { return AREA_OF[c.area] || c.area; }
   var LV = { L1: "Not Yet Acquired", L2: "Learning", L3: "Competent", L4: "Mastered" };
   var LVCOL = { L1: "C0392B", L2: "E67E22", L3: "2E86C1", L4: "1E8449" };
   var W = 595.28, H = 841.89, MX = 40;
@@ -33,7 +35,7 @@
     var out = {}, tot = { assessed: 0, absent: 0, na: 0, flagged: 0, all: 0 };
     AREAS.forEach(function (a) { out[a] = { assessed: 0, absent: 0, na: 0, flagged: 0, all: 0, levels: { L1: 0, L2: 0, L3: 0, L4: 0 } }; });
     (st.competencies || []).forEach(function (c) {
-      var o = out[c.area] || (out[c.area] = { assessed: 0, absent: 0, na: 0, flagged: 0, all: 0, levels: { L1: 0, L2: 0, L3: 0, L4: 0 } }), s = compState(c);
+      var o = out[aOf(c)] || (out[aOf(c)] = { assessed: 0, absent: 0, na: 0, flagged: 0, all: 0, levels: { L1: 0, L2: 0, L3: 0, L4: 0 } }), s = compState(c);
       o.all++; tot.all++;
       if (s.key === "ABSENT") { o.absent++; tot.absent++; } else if (s.key === "NA") { o.na++; tot.na++; } else { o.assessed++; tot.assessed++; o.levels[s.key]++; }
       if (c.regressed) { o.flagged++; tot.flagged++; }
@@ -76,25 +78,30 @@
 
   // One area block: heading, distribution bar and a row per competency. Returns when y runs low -> caller paginates by area.
   function areaBlock(d, st, area, sum) {
-    var comps = (st.competencies || []).filter(function (c) { return c.area === area; }), a = sum.byArea[area];
+    var comps = (st.competencies || []).filter(function (c) { return aOf(c) === area; }), a = sum.byArea[area];
     d.txt(area, { size: 12, bold: true, color: MAROON, gap: 2 });
     if (!comps.length) { d.txt("No competencies are configured for this area and class.", { color: GREY, gap: 8 }); return; }
     d.txt(a.assessed + " assessed  |  " + a.absent + " absent  |  " + a.na + " not assessed" + (a.flagged ? "  |  " + a.flagged + " dropped (flagged for review)" : ""), { size: 8.5, color: GREY, gap: 3 });
     d.bar(MX, d.y - 8, 300, [{ n: a.levels.L1, col: LVCOL.L1 }, { n: a.levels.L2, col: LVCOL.L2 }, { n: a.levels.L3, col: LVCOL.L3 }, { n: a.levels.L4, col: LVCOL.L4 }, { n: a.absent, col: "999999" }, { n: a.na, col: "DDDDDD" }]);
     d.y -= 16;
+    var shown = 0;
     comps.forEach(function (c) {
-      if (d.y < 70) return;
-      var s = compState(c), y0 = d.y;
+      var s = compState(c), y0 = d.y, sup = c.support && c.support.flag ? c.support.reason : (typeof c.support === "string" ? c.support : "");
+      if (d.y < 64) return;                                   // out of room: counted below, never silently dropped
+      shown++;
+      if (s.key === "NA" && !c.observation) {                 // compact row: nothing recorded yet
+        d.txt(c.name + (c.isCore ? "" : " (extension)"), { size: 9, width: 330, gap: 0 });
+        d.chip(W - MX - 120, y0 - 8, "Not assessed", "AAB7B8"); d.y -= 3; return;
+      }
       d.txt(c.name + (c.isCore ? "" : " (extension)"), { size: 9.5, bold: true, width: 330, gap: 1 });
       d.chip(W - MX - 120, y0 - 9, s.label, s.key === "ABSENT" ? "7F8C8D" : s.key === "NA" ? "AAB7B8" : LVCOL[s.key]);
-      var t = trendText(c);
-      d.txt("Progress: " + t + (c.assessor ? "   Assessed by: " + c.assessor : ""), { size: 8, color: GREY, gap: 1 });
+      if (s.key !== "NA") d.txt("Progress: " + trendText(c) + (c.assessor ? "   Assessed by: " + c.assessor : ""), { size: 8, color: GREY, gap: 1 });
       if (s.key === "ABSENT") d.txt("Student was absent on the assessment day; this is not a low score.", { size: 8, color: GREY, gap: 1 });
-      if (s.key === "NA") d.txt("No assessment recorded yet this year.", { size: 8, color: GREY, gap: 1 });
       if (c.observation) d.txt("Teacher observation: " + c.observation, { size: 8.5, gap: 1 });
-      if (c.support) d.txt("Suggested support: " + c.support, { size: 8.5, color: GREY, gap: 1 });
+      if (sup) d.txt("Review note: " + sup, { size: 8.5, color: GREY, gap: 1 });
       d.y -= 4;
     });
+    if (shown < comps.length) d.txt("+ " + (comps.length - shown) + " more competenc" + (comps.length - shown === 1 ? "y" : "ies") + " not shown on this page; see the student passport in the portal.", { size: 8, color: "B9770E", gap: 2 });
     d.y -= 6;
   }
 
@@ -113,7 +120,8 @@
     d.txt("Overall picture", { size: 12, bold: true, color: MAROON });
     var T = sum.total;
     d.txt(T.assessed + " of " + T.all + " competencies assessed this year; " + T.absent + " absent on assessment day; " + T.na + " not yet assessed.", { size: 10 });
-    if (st.completion != null && st.completion !== "") d.txt("Assessment coverage: " + (typeof st.completion === "number" ? Math.round(st.completion) + "%" : st.completion) + " (coverage describes record completeness, not the student's ability).", { size: 8.5, color: GREY });
+    var cp = st.completion && typeof st.completion === "object" ? st.completion.pct : st.completion;
+    if (cp != null && cp !== "" && isFinite(+cp)) d.txt("Assessment coverage: " + Math.round(+cp) + "% of planned assessments recorded (coverage describes record completeness, not the student's ability).", { size: 8.5, color: GREY });
     if (T.assessed < 3) d.txt("Insufficient evidence: fewer than 3 competencies have been assessed, so no overall conclusion is drawn.", { size: 10, bold: true, color: "B9770E" });
     d.y -= 4;
     AREAS.forEach(function (a) {
@@ -135,9 +143,9 @@
     d.txt("Baseline to latest, competency by competency", { size: 10, bold: true });
     var rows = (st.competencies || []).filter(function (c) { return c.taskStatus === "ASSESSED" && c.current; }).slice(0, 26);
     if (!rows.length) d.txt("Insufficient evidence: no assessed competencies yet, so no learning journey can be shown.", { size: 9.5, color: "B9770E" });
-    rows.forEach(function (c) { if (d.y < 200) return; d.txt(c.area + " - " + c.name + ":  " + (c.baseline || "no baseline") + "  >  " + c.current + "   (" + trendText(c) + ")", { size: 8.5, gap: 1 }); });
+    rows.forEach(function (c) { if (d.y < 200) return; d.txt(aOf(c) + " - " + c.name + ":  " + (c.baseline || "no baseline") + "  >  " + c.current + "   (" + trendText(c) + ")", { size: 8.5, gap: 1 }); });
     var flagged = (st.competencies || []).filter(function (c) { return c.regressed; });
-    if (flagged.length) { d.y -= 4; d.txt("Flagged for teacher review (a drop is a prompt to look closer, not a failure):", { size: 9, bold: true, gap: 1 }); flagged.slice(0, 6).forEach(function (c) { d.txt("- " + c.area + ": " + c.name, { size: 8.5, gap: 1 }); }); }
+    if (flagged.length) { d.y -= 4; d.txt("Flagged for teacher review (a drop is a prompt to look closer, not a failure):", { size: 9, bold: true, gap: 1 }); flagged.slice(0, 6).forEach(function (c) { d.txt("- " + aOf(c) + ": " + c.name, { size: 8.5, gap: 1 }); }); }
     d.y = Math.min(d.y, 190); d.rule();
     var r = st.remarks || {};
     d.txt("Class teacher remarks", { size: 10, bold: true, gap: 1 }); d.txt(r.teacher || "No remark recorded.", { size: 9, color: r.teacher ? INK : GREY, gap: 6 });

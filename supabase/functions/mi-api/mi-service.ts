@@ -23,6 +23,7 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
   const must = (r: any, what: string) => { if (r?.error) throw new Error(`${what}: ${r.error.message}`); return r?.data; };
   const isAdmin = (who: any) => !!who && who.role === "Management";
   const requireAdmin = (who: any) => { if (!isAdmin(who)) throw new Error("Management only."); };
+  const verifOff = (who: any) => !!(who?.permissions && who.permissions["Weekly Verification"] === false);
   const moduleOff = (who: any) => !!(who?.permissions && who.permissions["Management Intelligence"] === false);
   const audit = async (who: any, action: string, entity: string, id: any, prev: any, next: any) => {
     const { error } = await db.rpc("audit", { p_module: "ManagementIntelligence", p_user: S(who?.name), p_action: action, p_entity: entity, p_entity_id: S(id), p_prev: prev ?? null, p_new: next ?? null });
@@ -151,7 +152,7 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
   const handlers: Record<string, (args: any[], who: any) => Promise<any>> = {
     async miWhoAmI(_a, who) {
       const sc = (await collectScopesFor(who)).length;
-      return { id: who?.id, name: who?.name, role: who?.role, isAdmin: isAdmin(who), hasVerification: sc > 0, moduleOff: moduleOff(who) };
+      return { id: who?.id, name: who?.name, role: who?.role, isAdmin: isAdmin(who), hasVerification: sc > 0 && !verifOff(who), moduleOff: moduleOff(who), verificationOff: verifOff(who) };
     },
     async miGetSettings(_a, who) { requireAdmin(who); return { settings: await settings(), defaults: DEFAULT_SETTINGS }; },
     async miSaveSettings([v], who) {
@@ -168,6 +169,7 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
       return { week, metrics, findings, responsibilities: resp, actions: asum, sg: c.SG, unmatchedTeachers: c.ts.unmatched, thresholds: c.s.thresholds, live: true, note: "Live view; the Saturday report stores an immutable snapshot." };
     },
     async miMyVerifications([weekStart], who) {
+      if (verifOff(who)) throw new Error("Weekly Verification is switched off for this user.");
       const week = parseWeek(weekStart), mine = await collectScopesFor(who);
       if (!mine.length) return { week, open: false, items: [], note: "No class or subject responsibilities are linked to your account." };
       const s = await settings(), c = await collect(week), vers = (await verificationsOf(week.start)).filter((v: any) => v.teacher_id === who.id);
@@ -179,7 +181,7 @@ export function createMiService(db: any, opts: { now?: () => Date; render?: Rend
       return { week, open: isWeekOpenForVerification(now(), week.start, s.verifyCloseTime), closes: `Saturday ${s.verifyCloseTime} IST`, items };
     },
     async miSubmitVerification([a], who) {
-      if (!who?.id) throw new Error("Not signed in."); if (moduleOff(who)) throw new Error("Module switched off for this user.");
+      if (!who?.id) throw new Error("Not signed in."); if (verifOff(who)) throw new Error("Weekly Verification is switched off for this user.");
       const week = parseWeek(a?.weekStart), s = await settings();
       if (!isWeekOpenForVerification(now(), week.start, s.verifyCloseTime)) throw new Error(`The verification window for this week is closed (Saturday ${s.verifyCloseTime} IST). Unverified items are reported as UNVERIFIED.`);
       const classCode = normClass(a?.classCode), area = S(a?.area).toUpperCase(), status = S(a?.status).toUpperCase(), note = clip(a?.note, 500);
