@@ -307,12 +307,26 @@ window.PORTAL_CONFIG = {
   ]
 };
 
-/* LOCAL DEV ONLY: on localhost, the not-yet-deployed MI / Student Growth functions use the in-memory dev API
-   (run `npx vite-node ../scripts/dev-api.ts` from Portal/). Has no effect on any deployed host. */
+/* LOCAL DEV ONLY (explicit opt-in): the in-memory dev API holds SYNTHETIC students and is never used by default.
+   Enable on localhost only with  ?devapi=1  (remembered for the tab session); disable with  ?devapi=0.
+   Start it with `npx vite-node ../scripts/dev-api.ts` from Portal/. No effect on any deployed host. */
 (function () {
-  var h = location.hostname;
-  if (h === "localhost" || h === "127.0.0.1") {
-    window.PORTAL_CONFIG.SUPABASE_MI_BASE = "http://localhost:8787/mi-api";
-    window.PORTAL_CONFIG.SUPABASE_SG_BASE = "http://localhost:8787/student-growth-api";
-  }
+  var h = location.hostname, local = (h === "localhost" || h === "127.0.0.1");
+  try {
+    var q = new URLSearchParams(location.search).get("devapi");
+    if (q === "1" && local) sessionStorage.setItem("pv2_devapi", "1");
+    if (q === "0") sessionStorage.removeItem("pv2_devapi");
+    if (!local) sessionStorage.removeItem("pv2_devapi");
+  } catch (e) {}
+  var on = false; try { on = local && sessionStorage.getItem("pv2_devapi") === "1"; } catch (e) {}
+  window.PORTAL_CONFIG.DEV_API = on;
+  if (!on) return;
+  window.PORTAL_CONFIG.SUPABASE_MI_BASE = "http://localhost:8787/mi-api";
+  window.PORTAL_CONFIG.SUPABASE_SG_BASE = "http://localhost:8787/student-growth-api";
+  document.addEventListener("DOMContentLoaded", function () {
+    var b = document.createElement("div");
+    b.textContent = "DEVELOPMENT DATA — synthetic students, not the live school database";
+    b.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#b91c1c;color:#fff;font:700 12px/1 system-ui;padding:6px 10px;text-align:center";
+    document.body.appendChild(b);
+  });
 })();

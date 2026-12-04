@@ -105,9 +105,12 @@
         "Authorization": "Bearer " + (CONFIG.SUPABASE_ANON || ""),
         "apikey": (CONFIG.SUPABASE_ANON || ""),
         "x-session-token": ((sess && sess.token) || "") };
+      var UNAVAIL = "Unable to load school data. Please check the connection or contact the administrator.";
+      var isNew = (base === CONFIG.SUPABASE_MI_BASE || base === CONFIG.SUPABASE_SG_BASE);
       return fetch(base, { method: "POST", headers: headers, body: JSON.stringify({ fn: fn, args: args || [] }) })
+        .catch(function (e) { if (isNew) throw new Error(UNAVAIL); throw e; })
         .then(function (r) { return r.text(); }).then(function (text) {
-          var json; try { json = JSON.parse(text); } catch (e) { throw new Error("Unexpected server response: " + text.slice(0, 160)); }
+          var json; try { json = JSON.parse(text); } catch (e) { throw new Error(isNew ? UNAVAIL : "Unexpected server response: " + text.slice(0, 160)); }
           if (!json.ok) throw new Error(json.error || "Request failed");
           return json.data;
         });
