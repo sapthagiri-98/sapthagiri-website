@@ -30,11 +30,12 @@ Written 2026-12-04. Supabase project `denmdonkbmcmqfxlunpy` (ap-south-1). No sec
 
 Function facts: both are self-contained (only `https://esm.sh/@supabase/supabase-js@2` plus sibling files; `mi-api/render.ts` lazily loads `npm:pdf-lib@1.17.1` and `npm:pptxgenjs@4.0.1` and degrades to ANALYSED if they fail). Env: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (platform-provided), `MI_CRON_SECRET` (must be set as a function secret; guards `miRunWeek`, `miRenderModel`, `miStoreReports`, `sgCronGenerate`). Use default `verify_jwt` (true) like `followup-api`; the frontend sends the anon key as Bearer.
 
-## 4. Work in progress when the session stopped
-A background job in `<scratchpad>/dry` was dry-running both migrations (twice, to prove idempotency) in an in-memory PGlite Postgres with stub `app.users(id bigint)`, `app.students(student_uuid uuid)` and `storage.buckets`, then checking RLS is enabled+forced on all 18 new tables. **Result unknown** (machine shutdown) — redo it: `npm i @electric-sql/pglite` in a scratch dir and run both files twice. Also planned: bundle-check both functions (esbuild with https/npm externals) since Deno is unavailable.
+## 4. Work completed at handoff
+- PGlite dry-run (in-memory Postgres with stub `app.users(id bigint)`, `app.students(student_uuid uuid)`, `storage.buckets`): both migrations ran twice with no error (idempotent), created all 18 `mi_*`/`sg_*` tables, and RLS is enabled+forced on every one. This proves syntax and idempotency only, NOT compatibility with the real production schema beyond the FK column types (live-verified bigint/uuid). Script lives in the (non-repo) scratchpad; recreate with `@electric-sql/pglite` if needed.
+- Still not done: esbuild bundle-check of both functions (Deno is unavailable).
 
 ## 5. Remaining tasks (in order)
-1. Re-run the PGlite migration dry-run; fix any SQL error in the migration files; run `cd Portal && npx vitest run` (expect only the 2 follow-up failures locally; in a cloud checkout those follow-up tests are absent).
+1. (Migration dry-run already passed, see §4.) Run `cd Portal && npx vitest run` (expect only the 2 follow-up failures locally; in a cloud checkout those follow-up tests are absent).
 2. Bundle-check `mi-api` and `student-growth-api`.
 3. Produce the exact production migration sequence for the owner (order: MI migration → SG migration; MI references `app.users`; SG references `app.users`, `app.students`; create bucket via migration; later `mi_sg_cron.sql` after setting Vault secret). **Ask for approval before applying anything.**
 4. After approval: apply migrations, set `MI_CRON_SECRET`, deploy ONLY `mi-api` and `student-growth-api` to `denmdonkbmcmqfxlunpy`, then invoke each with a real session token (owner supplies a test login; never print it) and verify: unauthenticated → "Not signed in…", teacher → denied on management endpoints, Management → data; compare roster counts (193 / per-class above) and the week figures in §2.
@@ -42,6 +43,6 @@ A background job in `<scratchpad>/dry` was dry-running both migrations (twice, t
 6. Confirm no service-role value appears in `Portal/*` (last grep: only the anon JWT is present).
 
 ## 6. Resuming on Claude Code on the web
-1. Open claude.ai/code, connect the GitHub repo `sapthagiri-98/sapthagiri-website`, select the branch the owner pushed for this handoff (see the chat for its name), and start a session with: "Read SESSION_HANDOFF.md and continue from §5 step 1."
+1. Open claude.ai/code, connect the GitHub repo `sapthagiri-98/sapthagiri-website`, select branch `handoff/mi-sg-deploy`, and start a session with: "Read SESSION_HANDOFF.md and continue from §5 step 1."
 2. Provide in the cloud environment (as environment secrets, not in chat/repo): `SUPABASE_ACCESS_TOKEN`. Connect the Supabase connector if you want read-only SQL checks.
 3. `cd Portal && npm ci` for tests.
