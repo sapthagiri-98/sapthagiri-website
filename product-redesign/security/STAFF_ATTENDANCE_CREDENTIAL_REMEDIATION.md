@@ -1,6 +1,6 @@
 # Security finding — hard-coded fallback credentials in `staff-attendance-api`
 
-**Status: code change prepared, NOT deployed. Credential rotation NOT done (needs owner approval).**
+**Status: repository-side remediation DONE (patched source committed, tests pass). Deployment NOT done. Credential rotation NOT done (needs owner approval).**
 No credential values appear in this document, in the repository, or in any frontend file.
 
 ## Finding
@@ -40,3 +40,10 @@ Until then new rows are recorded as `UNCLASSIFIED` (never mis-attributed).
 ## Why not done here
 Instruction scope: no production deploys and no credential changes without owner approval. The mi-api path is unaffected
 (it only calls this function with the caller's own session token).
+
+## Repository-side result
+- `supabase/functions/staff-attendance-api/index.ts` is now tracked in the repository. The three fallback literals are removed; `need()` throws `Missing required secret <NAME>` (never the value).
+- The secret read happens outside the function's `try/catch`: previously-swallowed errors would otherwise have turned a missing secret into an empty punch list, making every employee look absent.
+- `Portal/tests/staff-attendance-secrets.test.ts` fails if any tracked file assigns a literal to a `TEAMOFFICE_*` setting or the fallback pattern returns.
+- A scan of tracked files for the old literal values found the corp id and password nowhere; the username equals a string that is already printed on the public website (so it is an identifier, not a secret), which does not change the need to rotate the password.
+- The deployed function copy still contains the fallbacks until the owner deploys this change. Git history of the production function is not in this repository; treat the old password as exposed until rotated.

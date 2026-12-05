@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { makeMemDb } from './helpers/memdb'
 import { baseSeed, uuidOf, YEAR, CLASSES } from './helpers/fixtures'
+import { createStudentGrowthService } from '../../supabase/functions/student-growth-api/sg-service'
 import { createStudentService } from '../../supabase/functions/student-growth-api/student-service'
 
 const TODAY = '2026-12-10'
@@ -204,5 +205,18 @@ describe('profile content', () => {
   it('a student who left is not found for assessment rosters', async () => {
     const t = mk(); const left = uuidOf(0, 3)
     await expect(t.call('actSave', [{ classCode: 'Nursery', activityCode: 'ATHLETICS', date: '2026-12-05', studentUuids: [left] }], 'pet')).rejects.toThrow(/not in/)
+  })
+})
+
+describe('regression: the legacy Student Growth module is not affected by FLN data', () => {
+  it('FLN cycles never appear as open assessment windows, and FLN results never enter the legacy support list', async () => {
+    const t = mk(); const sg: any = createStudentGrowthService(t.db)
+    await t.call('flnSave', [{ classCode: '1', kind: 'BASELINE', entries: [{ uuid: u1(0), code: 'FLN-READ', level: 'L5' }] }], 'c1')
+    expect(t.tables.sg_cycles.some((c: any) => c.period_key === 'FLN-BASE')).toBe(true)
+    const before = JSON.stringify(await sg.handlers.sgOverview([{}], SES.admin).then((r: any) => ({ ...r, generatedAt: undefined }))) // see below: compared with an FLN-free database
+    const t0 = mk(), clean = JSON.stringify(await (createStudentGrowthService(t0.db) as any).handlers.sgOverview([{}], SES.admin).then((r: any) => ({ ...r, generatedAt: undefined })))
+    expect(before).toBe(clean)                                                      // overview identical to a database with no FLN rows
+    expect(JSON.stringify(await sg.handlers.sgSupportList([{}], SES.admin))).not.toMatch(/FLN/)
+    expect(JSON.stringify(await sg.handlers.sgMyWork([], SES.admin).catch((e: any) => e.message))).not.toMatch(/FLN/)
   })
 })

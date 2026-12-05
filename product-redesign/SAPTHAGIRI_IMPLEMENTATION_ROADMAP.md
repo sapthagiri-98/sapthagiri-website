@@ -76,24 +76,30 @@ Cut-off times (G5); confirmation of plan→bucket mapping (G2); whether to add t
 
 ## 8. Implementation status (branch `claude/redesign-implementation`; nothing deployed to production)
 
-### Completed (built and tested locally on synthetic data)
-- **P1 Integrity (code + migration):** `20261206_redesign_foundation.sql` with rollback — `first_marked_at`/`entry_source` (INSERT-only trigger; history never back-filled), `first_entered_at` for marks, `exam_bucket_map`, `exam_syllabus_scope` (table only), activity types/activities, `se_checks` (append-only, unique supersession chain), `student_report_releases`, FLN seed in existing `sg_*` tables. Verified on a disposable Postgres 16: apply, re-apply, rollback, re-apply; triggers, constraint, RLS/grants, append-only and duplicate-head rejection checked.
-- **P2/P3 Management Home** (`management-home.*`, `rdHome/rdAttendance/rdMarks/rdSyllabus/rdFees/rdTeachers/rdSpokenFln/rdExamMap*`): all seven views render in a real browser; homework excluded; unavailable gates show "Not available".
-- **P4 Student + PET:** `student-profile.*` (search, three-strand profile, A4 report with remark, deliberate release; verified A4 print, 1 page, Telugu names, no horizontal overflow at 390 px), PET bulk activity entry.
-- **P5 Spoken English + FLN:** `my-work.*` (baseline / monthly-exceptions, Spoken English checks).
-- **P6 Navigation:** role-based menu; legacy MI/WV/SG hidden via `REDESIGN_HIDE_LEGACY_MENUS` (reversible).
-- Tests: 62 new unit tests; full suite 386 pass / 1 known pre-existing failure.
+### Completed — built and verified locally on synthetic data (evidence: `IMPLEMENTATION_TEST_REPORT.md`)
+- **P1 Integrity:** `20261206_redesign_foundation.sql` + rollback: `first_marked_at`/`entry_source` (INSERT-only trigger; history never back-filled), `first_entered_at` for marks, `exam_bucket_map`, `exam_syllabus_scope`, activity types/activities, `se_checks` (append-only, unique supersession chain), `student_report_releases`, FLN five-step ladder with per-class expected step (`sg_competency_grades.l5`, `expected_level`; result level check widened to L1–L5). Automated assertions on a disposable Postgres 16 (apply, re-apply, triggers, constraints, RLS/grants, append-only, rollback).
+- **P2/P3 Management Home** (seven views) including the **exam syllabus scope** configuration (exam → class → "covers lessons up to", clearable, audited) and the **FLN ladder / expected-step** editor.
+- **P4 Student + PET:** profile (three strands), A4 report (Telugu/Hindi/English verified in print), remark, deliberate release (nothing sent), PET whole-class activity entry with exceptions and duplicate protection.
+- **P5 Spoken English + FLN:** class check screens (baseline defaults-then-exceptions; monthly below-level only; five steps).
+- **P6 Navigation:** role-based menus; legacy MI / Weekly Verification / Student Growth hidden via `REDESIGN_HIDE_LEGACY_MENUS` (reversible). Legacy Student Growth is isolated from FLN cycles and results (regression-tested).
+- **Metrics:** independent SQL reconciliation (449 comparisons: attendance, marks, syllabus, fees) — one real discrepancy found and fixed (inactive students were counted in rosters but not in fee follow-up; now excluded everywhere).
+- **Security (repository side):** `supabase/functions/staff-attendance-api/index.ts` added with the hard-coded TeamOffice fallbacks removed (fails closed, a missing secret can no longer look like "no punches"); secret-scan test.
+- **Tests:** unit 396 pass / 1 pre-existing failure; browser E2E 85/85; SQL reconciliation 449/449; migration assertions pass; Deno type-check passes for the three functions.
 
-### Pending
-- Production migration, function deploys, frontend publish, permission grant (all need owner approval) — see `DEPLOYMENT_INSTRUCTIONS_AND_VERIFICATION.md`.
-- Gates still assumptions: G1 marks `entered_at` semantics (Medium reliability fallback), G5 cut-offs (11:00 / 15:30 IST), G6 staff late minutes vs existing page, G7 teaching-assignment accuracy.
-- Not built: `exam_syllabus_scope` editing UI; leave notices (deferred, not justified yet); automated Playwright E2E suite (browser checks were manual via dev server); independent SQL cross-check of metrics against live-shaped data; Deno type-check.
+### Pending — needs production access or owner action (not done by design)
+- Apply the migration, deploy `mi-api`, `student-growth-api` and `staff-attendance-api`, publish the frontend (see `DEPLOYMENT_INSTRUCTIONS_AND_VERIFICATION.md`).
+- Rotate the TeamOffice credential (owner approval); confirm the three secrets exist before deploying the patched function.
+- Grant the PET the "Activity Entry" permission; confirm the exam-name → marks-bucket mapping on screen once.
+- Tag attendance `entry_source` at write time (a one-line `set_config` in the student attendance writer, which is not in this repository). Until then new rows are "unclassified", never mis-attributed.
 
-### Blocked on owner
-- Confirm plan→bucket mapping (on screen); grant PET "Activity Entry"; review FLN ladder wording; TeamOffice credential rotation and patch deploy (`security/STAFF_ATTENDANCE_CREDENTIAL_REMEDIATION.md`).
+### Limitations that remain (documented, not hidden)
+- **FLN ladder content:** step wording and the expected step per class (1→2, 2→3, 3→4, 4→5, 5→5) are the project's own proposal, **not verified against SCERT/NIPUN or textbook documents**; the screens say so and Management can change the expected step. Class-teacher review is required before the first baseline.
+- G1 (marks `entered_at` semantics: falls back to last-save, labelled approximate), G5 (cut-offs 11:00 / 15:30 IST), G6 (staff late minutes vs the existing page) and G7 (teaching assignments from `hw_timetable`) are assumptions that can only be confirmed on production data.
+- Leave notices are deferred (not justified by the Blueprint's data gates); no planned/unplanned leave split is shown.
+- The legacy `qa/*.test.mjs` suites need the local Supabase stack (Docker), which is unavailable in this environment; they were not re-run (the redesign has its own suites).
 
 ### Document conflicts and how they were resolved (Blueprint wins)
-- FLN ladder: Blueprint says 5 steps, implementation uses the 4-level ladder already in the SG engine (Not yet / Learning / At grade level / Beyond); flagged for owner review.
+- FLN ladder: Blueprint "5 steps" → implemented as five steps (earlier four-level draft replaced).
+- Metric spec G2 "align with SCERT/NIPUN descriptors before launch" → cannot be done without those documents; recorded as a limitation above rather than claimed.
 - Spoken English adherence uses lesson progress as in the Blueprint; level scale SILENT/WORDS/SENTENCES/FLUENT.
-- Fee follow-up due-date rule: no new due-date field; uses existing `fu_contacts` promised dates.
-- Staff window: 3 months. Leave notices: deferred.
+- Fee follow-up: no new due-date field; uses existing `fu_contacts` promised dates. Staff window: 3 months.
