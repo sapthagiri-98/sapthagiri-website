@@ -284,5 +284,62 @@ window.PORTAL_CONFIG = {
     "fuAdminClass", "fuAdminOverview", "fuGetPolicy", "fuSavePolicy",
     "fuSetHold", "fuClearHold", "fuSetOverride", "fuClearOverride",
     "fuProposeRestriction", "fuDecideRestriction", "fuAdminActivity"
+  ],
+
+  /* Redesign navigation flag: true hides the legacy MI / Weekly Verification / Student Growth menu entries (pages stay reachable by URL;
+     set false to restore them instantly; per browser: localStorage pv2_show_legacy=1). */
+  REDESIGN_HIDE_LEGACY_MENUS: true,
+
+  /* Management Intelligence + Weekly Verification (additive; deploy mi-api before use) */
+  SUPABASE_MI_BASE:
+    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/mi-api",
+
+  SUPABASE_MI_FNS: [
+    "miWhoAmI", "miGetSettings", "miSaveSettings", "miDashboard", "miMyVerifications", "miSubmitVerification",
+    "miActions", "miActionHistory", "miSaveAction", "miSetActionStatus", "miListReports", "miSnapshots", "miRunWeek",
+    "rdHome", "rdAttendance", "rdMarks", "rdSyllabus", "rdFees", "rdSpokenFln", "rdTeachers", "rdExamMapGet", "rdExamMapConfirm", "rdScopeGet", "rdScopeSave", "rdFlnLadder", "rdFlnExpectSave", "rdMyWork"
+  ],
+
+  /* Student Growth Passport (additive; deploy student-growth-api before use) */
+  SUPABASE_SG_BASE:
+    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/student-growth-api",
+
+  SUPABASE_SG_FNS: [
+    "sgWhoAmI", "sgSeedLibrary", "sgGetConfig", "sgSaveConfig", "sgListCompetencies", "sgSetCompetencyActive",
+    "sgListAssignments", "sgSetAssignment", "sgSetSingleAssessor", "sgEndAssignment", "sgGenerateTasks",
+    "sgMyWork", "sgClassTasks", "sgSaveAssessments", "sgStudentPassport", "sgOverview", "sgSupportList",
+    "sgReportData", "sgSaveRemark", "sgLogReports",
+    "stuWhoAmI", "stuSearch", "stuProfile", "stuSaveRemark", "stuReleaseReport", "actTypes", "actRoster", "actSave", "actVoid",
+    "seRoster", "seSave", "flnRoster", "flnSave"
   ]
 };
+
+/* LOCAL DEV ONLY (explicit opt-in): the in-memory dev API holds SYNTHETIC students and is never used by default.
+   Enable on localhost only with  ?devapi=1  (remembered for the tab session); disable with  ?devapi=0.
+   Start it with `npx vite-node ../scripts/dev-api.ts` from Portal/. No effect on any deployed host. */
+(function () {
+  var h = location.hostname, local = (h === "localhost" || h === "127.0.0.1");
+  try {
+    var q = new URLSearchParams(location.search).get("devapi");
+    if (q === "1" && local) sessionStorage.setItem("pv2_devapi", "1");
+    if (q === "0") sessionStorage.removeItem("pv2_devapi");
+    if (!local) sessionStorage.removeItem("pv2_devapi");
+  } catch (e) {}
+  var on = false; try { on = local && sessionStorage.getItem("pv2_devapi") === "1"; } catch (e) {}
+  window.PORTAL_CONFIG.DEV_API = on;
+  if (!on) return;
+  window.PORTAL_CONFIG.SUPABASE_MI_BASE = "http://localhost:8787/mi-api";
+  window.PORTAL_CONFIG.SUPABASE_SG_BASE = "http://localhost:8787/student-growth-api";
+  document.addEventListener("DOMContentLoaded", function () {
+    var b = document.createElement("div");
+    b.textContent = "DEVELOPMENT DATA — synthetic students, not the live school database  |  Sign in as: ";
+    b.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#b91c1c;color:#fff;font:700 12px/1 system-ui;padding:6px 10px;text-align:center";
+    /* Dev-only role switcher (these tokens exist only in scripts/dev-api.ts's in-memory fixtures; the server resolves each one to a real fixture user). */
+    [["Management", "Principal", "Management", "tok-admin"], ["Teacher 1", "Padmaja", "Teacher", "tok-t2"], ["Teacher 2", "Neelima", "Teacher", "tok-t3"], ["No SG access", "Padma", "Teacher", "tok-off"], ["Bad session", "Nobody", "Teacher", "tok-invalid"], ["Class 1 in-charge", "Sanjana", "Teacher", "tok-c1"], ["Class 2 in-charge", "Anusha", "Teacher", "tok-c2"], ["PET (Activity)", "Spare Teacher", "Teacher", "tok-pet"]].forEach(function (u) {
+      var a = document.createElement("button"); a.textContent = u[0]; a.style.cssText = "margin-left:6px;padding:2px 8px;font:700 11px system-ui;cursor:pointer";
+      a.onclick = function () { sessionStorage.setItem("pv2_session", JSON.stringify({ name: u[1], role: u[2], permissions: u[3] === "tok-off" ? { "Student Growth": false } : u[3] === "tok-pet" ? { "Activity Entry": true } : {}, token: u[3] })); location.reload(); };
+      b.appendChild(a);
+    });
+    document.body.appendChild(b);
+  });
+})();

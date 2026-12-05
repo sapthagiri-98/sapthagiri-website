@@ -1,0 +1,226 @@
+[
+ {
+  "suite": "student-growth",
+  "id": "SG-S00",
+  "title": "Setup via API: install library, set rollout, assign class 4 -> teacher1 (all areas) and class 7 TEL/MAT -> teacher2, generate baseline tasks",
+  "status": "PASS",
+  "note": "tasks=2152"
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-C01",
+  "title": "Library installed once (idempotent): areas, competencies and grade mapping present; reseed is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-C02",
+  "title": "Competency library per class returns objectives/instructions/criteria/level descriptors for Management",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-C03",
+  "title": "Config validation: bad dates / rotation groups / window days rejected; valid save audited",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-R01",
+  "title": "All 13 classes load and each roster equals SQL (names, roll order, current-year active students only)",
+  "status": "PASS",
+  "note": "6/7/8/9/5/6/8/8/10/5/6/7/8"
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-R02",
+  "title": "Previous-year-only, no-enrolment, left and inactive students never appear; promoted duplicate-enrolment student appears once in the LATEST class",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-R03",
+  "title": "Duplicate display names are distinct students (separate uuids); Unicode names intact",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-R04",
+  "title": "Class-incharge name resolved for every class",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-A01",
+  "title": "Assignments: Management sees all 13 in-charges, teachers, areas; single-assessor model set class 4 -> teacher1 for all 5 areas",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-A02",
+  "title": "Assign: unknown class/area/inactive user/competency of another area rejected; same assignee is a no-op",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-A03",
+  "title": "Competency-level assignment overrides area assignment for that competency only",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-T01",
+  "title": "Generation is idempotent; tasks exist only for current-year active roster students; count = students x competencies per class",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-T02",
+  "title": "Cron generation requires the secret; before rollout date no tasks are fabricated",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-T03",
+  "title": "Teacher 1 sees only own work (class 4, 5 areas), tasks for its roster, with competency guidance",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-E01",
+  "title": "Individual + bulk entry: L1..L4, observation (Unicode), Absent; results immutable rows; task statuses correct",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-E02",
+  "title": "Duplicate submission and concurrent identical submissions create exactly one result per task",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-E03",
+  "title": "Correction adds a NEW row that supersedes the old one; history intact; effective level is the latest",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-E04",
+  "title": "Absent never overwrites a recorded level; a later real level after Absent is accepted",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-E05",
+  "title": "Long remarks are clipped (no DB error), control/blank observations handled",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-E06",
+  "title": "Teacher 1 cannot save another class's task or an unassigned area; window-closed cycles are refused for teachers",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-E07",
+  "title": "Teacher 2 (class 7 TEL/MAT) saves own work; cannot see class 4; results carry teacher2 as assessor",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-H01",
+  "title": "Fixture: later monthly results added for class 4 competency; baseline rows untouched",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-H02",
+  "title": "Progress: improvement, regression, no movement and insufficient history are classified correctly; baseline kept",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-H03",
+  "title": "Missing-data states: Absent != L1, Pending, untouched; no level invented",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-H04",
+  "title": "Support list flags regression (roll 2) and core L1 with no movement (roll 3); not improvers",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-H05",
+  "title": "Overview figures reconcile with SQL (completion, progress counts, coverage)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-H06",
+  "title": "Annual report data reflects only recorded assessments (no invented progress for students without history)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-H07",
+  "title": "Teacher reassignment ends (not deletes) the old assignment; historical assessor on results unchanged",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-P01",
+  "title": "No-enrolment student passport is refused; previous-year student excluded; teacher cannot open other class student",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-X01",
+  "title": "Conflicting class in-charge (two active rows for one class) does not break passports/reports",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-X02",
+  "title": "Remarks: saved, clipped, unknown student refused; report log requires real students",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "student-growth",
+  "id": "SG-D01",
+  "title": "Append-only enforced with real rows: UPDATE/DELETE on sg_results is rejected even for service_role",
+  "status": "PASS",
+  "note": ""
+ }
+]

@@ -1,0 +1,233 @@
+[
+ {
+  "suite": "management-intelligence",
+  "id": "MI-W01",
+  "title": "Week header / IST boundaries: Sunday and mid-week dates map to Mon–Sat weeks",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-A01",
+  "title": "School attendance % equals independent SQL (holiday + Sunday marks excluded)",
+  "status": "PASS",
+  "note": "P=807 A=113"
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-A02",
+  "title": "Per-class attendance equals SQL for all 13 classes",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-A03",
+  "title": "Marks on a full-day holiday and on Sunday are NOT counted (class 6)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-A04",
+  "title": "Missing-attendance slots equal SQL (class 9 gap = 2 sessions); the class-3 Afternoon holiday slot is not counted",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-A05",
+  "title": "Previous-week comparison uses the equivalent period (16–21 Nov)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-A06",
+  "title": "Attendance bands follow thresholds 90/85/75 with strict '<'",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-A07",
+  "title": "Repeated absence (>=3 days) matches SQL",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-F01",
+  "title": "Fee collected this week excludes voided receipts (SQL)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-F02",
+  "title": "Year-to-date collected and outstanding balance match SQL; students with dues counted once",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-F03",
+  "title": "Allocation mismatch detected (1 seeded)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-F04",
+  "title": "Fee section is school-level only (no student names or ids in the dashboard payload)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-M01",
+  "title": "Marks average per class equals SQL; zeros count, missing/absent do not",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-M02",
+  "title": "Missing marks are reported as data-quality, never as zero",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-S01",
+  "title": "Syllabus completion per class equals SQL (lessons with state TRUE / lessons)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-H01",
+  "title": "Homework coverage per class equals SQL (timetable slots on working days vs entries)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-H02",
+  "title": "Class with zero homework is flagged (not shown as complete); partial class flagged",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-T01",
+  "title": "Teacher mapping: alias resolves, ghost timetable teacher listed as unmatched (not guessed)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-V01",
+  "title": "Unverified records remain UNVERIFIED; counts reconcile with responsibilities",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-P01",
+  "title": "No parent-communication data is fabricated (no metric/finding about WhatsApp/SMS/delivery)",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-G01",
+  "title": "SG aggregate in MI equals SG tables (tasks/done/absent/pending), no student names",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-R01",
+  "title": "Cron run outside schedule is skipped; with requireSchedule=false it analyses and stores immutable snapshots",
+  "status": "PASS",
+  "note": "{\"runId\":1,\"status\":\"SUCCESS\",\"metrics\":65,\"findings\":16,\"rendered\":true,\"weekStart\":\"2026-11-23\"}"
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-R02",
+  "title": "Re-running the same week creates NO duplicate run/snapshots/findings/reports",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-R03",
+  "title": "Snapshot equals the live dashboard values and is not altered by later data changes",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-R04",
+  "title": "Management manual run: allowed for a finished week (idempotent), refused for an unfinished week; teacher refused",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-R05",
+  "title": "Report archive: runs listed; PDF/PPTX rows only when files exist",
+  "status": "PASS",
+  "note": "status=SUCCESS reports=2"
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-X01",
+  "title": "Action lifecycle: create with owner/priority/due date -> history 'Created'",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-X02",
+  "title": "Status changes write history; COMPLETE/DEFER need a remark; invalid status/priority/date/owner rejected",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-X03",
+  "title": "Reopen clears closed_at; overdue is derived (open + due date past); deferred keeps remark",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-X04",
+  "title": "Carry-forward: incomplete actions stay open and appear in the next week's summary; completed ones do not",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-X05",
+  "title": "Settings: valid save audited and used; invalid thresholds rejected",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-Y01",
+  "title": "Verification: teacher confirms own area; note required for non-confirm; update keeps one row; teacher2 cannot read teacher1's rows",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "suite": "management-intelligence",
+  "id": "MI-Y02",
+  "title": "Verification window: closed weeks reject submissions (server clock)",
+  "status": "PASS",
+  "note": ""
+ }
+]

@@ -1,0 +1,25 @@
+/* Redesign pages (Management Home, My Work, Student). Additive: builds on mi-ui.css (.x-*). */
+.rd-pills{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}.rd-pills::-webkit-scrollbar{display:none}
+.rd-pill{flex:0 0 auto;border:1px solid #e2e8f0;background:#fff;border-radius:999px;padding:7px 14px;font-size:.82rem;font-weight:600;color:#475569;text-decoration:none;white-space:nowrap}
+.rd-pill.on{background:#800000;border-color:#800000;color:#fff}
+.rd-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:0 0 12px}
+.rd-card{background:#fff;border:1px solid #e6e8ee;border-radius:14px;padding:12px 14px;cursor:pointer;text-align:left;font:inherit;display:block;width:100%}
+.rd-card:hover{box-shadow:0 2px 10px rgba(15,23,42,.1)}.rd-card .l{font-size:.78rem;color:#64748b}.rd-card .v{font-size:1.8rem;font-weight:700;color:#0f172a;line-height:1.15}
+.rd-card.hot .v{color:#b91c1c}.rd-card.warn .v{color:#b45309}.rd-card.na .v{color:#94a3b8;font-size:1.05rem;padding:8px 0}.rd-card .d{font-size:.78rem;color:#475569;margin-top:2px}
+.rd-how{font-size:.76rem;color:#64748b;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:7px 10px;margin:10px 0}.rd-how summary{cursor:pointer;font-weight:600}
+.rd-clk{cursor:pointer}.rd-clk:hover td{background:#f8fafc}.rd-det td{background:#f8fafc;font-size:.82rem;color:#334155}
+.rd-meter{height:8px;background:#e9edf3;border-radius:4px;min-width:70px;overflow:hidden}.rd-meter i{display:block;height:100%;background:#3b82c4}.rd-meter.exp i{background:#9aa7b8}
+.rd-bars{display:flex;align-items:flex-end;gap:6px;height:84px;margin:6px 0 24px}.rd-bars div{flex:1;background:#3b82c4;border-radius:3px 3px 0 0;position:relative;min-height:3px}.rd-bars span{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:.68rem;color:#64748b;white-space:nowrap}
+.rd-names{font-family:"Noto Sans Telugu","Noto Sans Devanagari","Nirmala UI","Gautami","Mangal",system-ui,sans-serif}
+.rd-lv{display:flex;gap:4px;flex-wrap:wrap}.rd-lv button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 10px;font-size:.8rem;cursor:pointer;min-height:40px}.rd-lv button.on{background:#800000;border-color:#800000;color:#fff}
+.rd-chip{display:inline-flex;gap:6px;align-items:center;border:1px solid #cbd5e1;border-radius:999px;padding:8px 12px;margin:3px;background:#fff;cursor:pointer;min-height:40px}.rd-chip.sel{background:#e0f2fe;border-color:#38bdf8}
+.rd-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px}
+.rd-sticky{position:sticky;bottom:0;background:#fff;border-top:1px solid #e2e8f0;padding:10px 0;margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rd-na{color:#64748b;font-style:italic}
+@media(max-width:640px){.rd-cards{grid-template-columns:1fr 1fr}.rd-card .v{font-size:1.5rem}.rd-lv button{flex:1 1 40%}.x-tbl.rd-stack thead{display:none}.x-tbl.rd-stack tr{display:block;border:1px solid #e6e8ee;border-radius:10px;margin:6px 0;padding:4px 8px}.x-tbl.rd-stack td{display:flex;justify-content:space-between;gap:10px;border:0;padding:3px 0}.x-tbl.rd-stack td::before{content:attr(data-l);color:#64748b;font-size:.74rem}}
+/* ---- printable A4 annual report ---- */
+.rpt{background:#fff;color:#111;max-width:794px;margin:0 auto;padding:28px 32px;border:1px solid #e2e8f0;font-family:"Noto Sans Telugu","Noto Sans Devanagari","Nirmala UI",system-ui,sans-serif;line-height:1.45}
+.rpt h1{font-size:1.25rem;margin:0}.rpt h2{font-size:1rem;margin:16px 0 6px;border-bottom:2px solid #800000;padding-bottom:3px;color:#800000}.rpt table{width:100%;border-collapse:collapse;font-size:.86rem}.rpt th,.rpt td{border:1px solid #cbd5e1;padding:4px 7px;text-align:left}.rpt th{background:#f1f5f9}
+.rpt .na{color:#64748b;font-style:italic}.rpt .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.rpt .remark{border:1px solid #cbd5e1;border-radius:6px;padding:8px 10px;min-height:44px;white-space:pre-wrap}
+@page{size:A4;margin:14mm}
+@media print{body{background:#fff!important}.app-mobile-nav,.pv2-sidebar,.pv2-header,header,nav,.no-print,.rd-pills,.x-tabs{display:none!important}.app-body,.app-main,#view{display:block!important;margin:0!important;padding:0!important;width:auto!important}.rpt{border:0;padding:0;max-width:none}.rpt h2{break-after:avoid}.rpt table,.rpt .remark{break-inside:avoid}}

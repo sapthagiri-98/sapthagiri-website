@@ -1,0 +1,26 @@
+# Fallback for the weekly Management Intelligence report. Normal path: Supabase pg_cron -> mi-api (Deno) renders PDF + PPTX.
+# This workflow only matters if Deno rendering is unavailable (run stays ANALYSED). It is idempotent: a finished week is skipped.
+# Needs repository secrets: MI_BASE, MI_CRON_SECRET, SUPABASE_ANON_KEY.
+name: MI weekly render (fallback)
+on:
+  schedule:
+    - cron: "30 17 * * 6"   # Saturday 23:00 IST, an hour after the primary job
+    - cron: "30 4 * * 0"    # Sunday 10:00 IST catch-up
+  workflow_dispatch:
+    inputs:
+      week_start: { description: "Monday of the week (YYYY-MM-DD); blank = last completed week", required: false }
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save pdf-lib@1.17.1 pptxgenjs@4.0.1
+      - run: node --experimental-strip-types scripts/mi-render.mjs
+        env:
+          MI_BASE: ${{ secrets.MI_BASE }}
+          MI_CRON_SECRET: ${{ secrets.MI_CRON_SECRET }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          WEEK_START: ${{ inputs.week_start }}

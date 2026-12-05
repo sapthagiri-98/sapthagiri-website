@@ -81,6 +81,8 @@
     var feeFns = CONFIG.SUPABASE_FEE_FNS || [];
     var dashFns = CONFIG.SUPABASE_DASH_FNS || [];
     var fuFns = CONFIG.SUPABASE_FU_FNS || [];            // Class In-charge & Fee Follow-up
+    var miFns = CONFIG.SUPABASE_MI_FNS || [];            // Management Intelligence + Weekly Verification
+    var sgFns = CONFIG.SUPABASE_SG_FNS || [];            // Student Growth Passport
     var base = null;
 
     if (attFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_ATT_BASE) base = CONFIG.SUPABASE_ATT_BASE;
@@ -94,6 +96,8 @@
     if (!base && feeFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_FEE_BASE) base = CONFIG.SUPABASE_FEE_BASE;
     if (!base && dashFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_DASH_BASE) base = CONFIG.SUPABASE_DASH_BASE;
     if (!base && fuFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_FU_BASE) base = CONFIG.SUPABASE_FU_BASE;
+    if (!base && miFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_MI_BASE) base = CONFIG.SUPABASE_MI_BASE;
+    if (!base && sgFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_SG_BASE) base = CONFIG.SUPABASE_SG_BASE;
 
     if (base) {
       var sess = Session.get();
@@ -101,9 +105,12 @@
         "Authorization": "Bearer " + (CONFIG.SUPABASE_ANON || ""),
         "apikey": (CONFIG.SUPABASE_ANON || ""),
         "x-session-token": ((sess && sess.token) || "") };
+      var UNAVAIL = "Unable to load school data. Please check the connection or contact the administrator.";
+      var isNew = (base === CONFIG.SUPABASE_MI_BASE || base === CONFIG.SUPABASE_SG_BASE);
       return fetch(base, { method: "POST", headers: headers, body: JSON.stringify({ fn: fn, args: args || [] }) })
+        .catch(function (e) { if (isNew) throw new Error(UNAVAIL); throw e; })
         .then(function (r) { return r.text(); }).then(function (text) {
-          var json; try { json = JSON.parse(text); } catch (e) { throw new Error("Unexpected server response: " + text.slice(0, 160)); }
+          var json; try { json = JSON.parse(text); } catch (e) { throw new Error(isNew ? UNAVAIL : "Unexpected server response: " + text.slice(0, 160)); }
           if (!json.ok) throw new Error(json.error || "Request failed");
           return json.data;
         });
@@ -224,7 +231,16 @@
     { id: "usermgmt",    label: "User Management",           icon: "manage_accounts",        href: "user-management.html",    perm: "User Management", mgmt: true, desc: "Logins · Shift profiles · Campus & module access" },
     { id: "payroll", label: "Payroll Management", icon: "payments", href: "salary-management.html", perm: "Payroll Management", mgmt: true, desc: "Salary assignments · Monthly payroll · Salary slips" },
     { id: "timetable", label: "Timetable Management", icon: "calendar_view_week", href: "timetable.html", perm: "Timetable Management", mgmt: true, desc: "Master class timetable · Drives Homework & Exams" },
-    { id: "followup", label: "Fee Follow-up", icon: "support_agent", href: "class-followup.html", perm: "Fee Follow-up", fu: true, desc: "My class · Parent follow-up (no fee amounts)" }
+    { id: "followup", label: "Fee Follow-up", icon: "support_agent", href: "class-followup.html", perm: "Fee Follow-up", fu: true, desc: "My class · Parent follow-up (no fee amounts)" },
+    /* Redesign (Blueprint §4): three destinations. The legacy MI / Weekly Verification / Student Growth entries below are hidden through
+       CONFIG.REDESIGN_HIDE_LEGACY_MENUS (reversible; pages and data are untouched). */
+    { id: "mgmthome", label: "Management Home", icon: "space_dashboard", href: "management-home.html", perm: "Management Intelligence", mgmt: true, desc: "Today's exceptions · Attendance · Marks · Syllabus · Fees · Teachers" },
+    { id: "mywork", label: "My Work", icon: "work", href: "my-work.html", perm: "Student Growth", teacherOnly: true, desc: "Your class status · Assessments" },
+    { id: "activity", label: "Activity Entry", icon: "sports_soccer", href: "my-work.html#activity", perm: "Activity Entry", explicit: true, desc: "Record sports, arts and assembly for a group" },
+    { id: "student", label: "Student", icon: "person_search", href: "student-profile.html", perm: "Student Growth", desc: "Profile · Annual growth report" },
+    { id: "mi", label: "Management Intelligence", icon: "insights", href: "management-intelligence.html", perm: "Management Intelligence", mgmt: true, desc: "Weekly review · Actions · Reports" },
+    { id: "weekverify", label: "Weekly Verification", icon: "task_alt", href: "weekly-verification.html", perm: "Weekly Verification", teacherOnly: true, desc: "Confirm your weekly records" },
+    { id: "growth", label: "Student Growth", icon: "trending_up", href: "student-growth.html", perm: "Student Growth", desc: "Competency assessment · Growth passport" }
   ];
 
   /* Fee Follow-up is shown to Management and to the authorised class in-charge only.
@@ -268,7 +284,11 @@
   function _visibleMenu(session) {
     var isMgmt = session.role === "Management", perms = session.permissions || {};
     var isMob = (window.innerWidth || document.documentElement.clientWidth || 0) < MOBILE_ADMIN_BP;
+    var hideLegacy = (CONFIG.REDESIGN_HIDE_LEGACY_MENUS !== false), showLegacy = false;
+    try { showLegacy = localStorage.getItem("pv2_show_legacy") === "1"; } catch (e) {}
     return MENU.filter(function (m) {
+      if (hideLegacy && !showLegacy && (m.id === "mi" || m.id === "weekverify" || m.id === "growth")) return false;
+      if (m.explicit) return isMgmt || perms[m.perm] === true;   // visible only when the permission was explicitly granted
       if (m.fu) return isMgmt || (perms[m.perm] !== false && _fuInCharge(session));   // checkbox OFF hides it; ON still needs the in-charge assignment
       // Hide Users page in mobile admin view
       if (isMob && isMgmt && m.id === "usermgmt") return false;
