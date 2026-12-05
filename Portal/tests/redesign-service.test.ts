@@ -118,3 +118,12 @@ describe('FLN ladder configuration', () => {
     await expect(t.call('rdFlnExpectSave', [{ items: [{ classCode: '3', code: 'FLN-READ', expected: 2 }] }], 'admin')).rejects.toThrow(/No ladder row/)
   })
 })
+describe('roster consistency (found by SQL reconciliation)', () => {
+  it('students switched off in the student master are not counted anywhere: a class with only inactive pupils is not expected to mark attendance', async () => {
+    const t = mk(); const before = (await t.call('rdAttendance', [{ from: '2026-12-01' }], 'admin')).byClass.map((c: any) => c.classCode)
+    expect(before).toContain('1')
+    t.tables.students.filter((s: any) => String(s.student_uuid) === uuidOf(CLASSES.indexOf('1'), 0) || t.tables.student_enrollments.some((e: any) => e.student_uuid === s.student_uuid && e.class === '1')).forEach((s: any) => { s.is_active = false })
+    const after = (await t.call('rdAttendance', [{ from: '2026-12-01' }], 'admin')).byClass.map((c: any) => c.classCode)
+    expect(after).not.toContain('1'); expect(after).toContain('2')
+  })
+})

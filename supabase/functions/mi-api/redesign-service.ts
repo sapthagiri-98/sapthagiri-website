@@ -50,7 +50,9 @@ export function createRedesignService(db: any, opts: { now?: () => Date; staffFe
     const INACTIVE = new Set(["left", "inactive", "passed", "passed out", "transferred", "withdrawn", "tc", "tc issued"]);
     const latest: Record<string, any> = {}; for (const e of [...enr].sort((a: any, b: any) => b.id - a.id)) { const u = S(e.student_uuid); if (u && !latest[u]) latest[u] = e; }
     const byClass: Record<string, string[]> = {};
-    for (const [u, e] of Object.entries(latest) as any) { if (e.leaving_date || INACTIVE.has(S(e.enrollment_type).toLowerCase())) continue; (byClass[normClass(e.class)] ||= []).push(u); }
+    // students switched off in the student master (is_active = false) are not current pupils: excluded everywhere (roster, expectations, fee follow-up)
+    const off = new Set((await fetchAll("students", "student_uuid,is_active", (q) => q.eq("is_active", false))).map((x: any) => S(x.student_uuid)));
+    for (const [u, e] of Object.entries(latest) as any) { if (e.leaving_date || INACTIVE.has(S(e.enrollment_type).toLowerCase()) || off.has(u)) continue; (byClass[normClass(e.class)] ||= []).push(u); }
     return byClass;
   }
   async function students(year: string, byClass: Record<string, string[]>): Promise<{ uuid: string; student_id: string; name: string; classCode: string }[]> {
