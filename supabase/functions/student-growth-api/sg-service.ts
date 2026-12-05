@@ -76,7 +76,7 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
   }
   async function openCycles(year: string, t: string) {
     const cs = await fetchAll("sg_cycles", "id,academic_year,kind,period_key,label,opens_on,closes_on,rotation_index", (q) => q.eq("academic_year", year));
-    return cs.filter((c: any) => c.opens_on <= t && c.closes_on >= t).sort((a: any, b: any) => a.opens_on.localeCompare(b.opens_on));
+    return cs.filter((c: any) => !String(c.period_key || "").startsWith("FLN-") && c.opens_on <= t && c.closes_on >= t).sort((a: any, b: any) => a.opens_on.localeCompare(b.opens_on));
   }
 
   // ======================= handlers =======================
@@ -285,7 +285,7 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
     const L = await library(), allowed = await allowedCompetencies(who, year, cls, area, t, L);
     if (!allowed.size) throw new Error("You have no assessment responsibility for this class and area.");
     const open = await openCycles(year, t);
-    const allCycles = await fetchAll("sg_cycles", "id,kind,label,opens_on,closes_on,rotation_index", (q) => q.eq("academic_year", year));
+    const allCycles = (await fetchAll("sg_cycles", "id,kind,label,opens_on,closes_on,rotation_index,period_key", (q) => q.eq("academic_year", year))).filter((c: any) => !String(c.period_key || "").startsWith("FLN-"));
     const cy = (cycleId ? allCycles.find((c: any) => c.id === Number(cycleId)) : open[0]) || null;
     if (!cy) return { cycle: null, cycles: open, students: [], competencies: [], message: "No assessment window is open right now." };
     const tasks = (await fetchAll("sg_tasks", "id,student_uuid,competency_id,status", (q) => q.eq("cycle_id", cy.id).eq("class_code", cls))).filter((k: any) => allowed.has(k.competency_id));
@@ -400,13 +400,13 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
     requireAdmin(who);
     const year = S(f?.year) || await currentYear(), t = today(), L = await library(), asg = await assignmentsOf(year);
     const cls = f?.classCode ? normClass(f.classCode) : "", area = S(f?.areaCode).toUpperCase(), comp = f?.competencyId ? Number(f.competencyId) : 0, teacher = f?.teacherId ? Number(f.teacherId) : 0;
-    const cycles = (await fetchAll("sg_cycles", "id,kind,opens_on,label", (q) => q.eq("academic_year", year))).filter((c: any) => c.opens_on <= t);
+    const cycles = (await fetchAll("sg_cycles", "id,kind,opens_on,label,period_key", (q) => q.eq("academic_year", year))).filter((c: any) => c.opens_on <= t && !String(c.period_key || "").startsWith("FLN-"));
     const cycleIds = new Set(cycles.map((c: any) => c.id));
     const assigneeOf = (k: any) => resolveAssignee(asg, { academic_year: year, class_code: k.class_code, area_code: L.byId.get(k.competency_id)?.area_code, competency_id: k.competency_id }, t);
     let tasks = (await fetchAll("sg_tasks", "id,cycle_id,class_code,student_uuid,competency_id,status", (q) => q.eq("academic_year", year))).filter((k: any) => cycleIds.has(k.cycle_id));
     let results = await fetchAll("sg_results", "id,task_id,student_uuid,class_code,competency_id,cycle_id,cycle_kind,level,assessed_on,supersedes_id", (q) => q.eq("academic_year", year));
     const keep = (k: any) => (!cls || k.class_code === cls) && (!comp || k.competency_id === comp) && (!area || L.byId.get(k.competency_id)?.area_code === area) && (!teacher || assigneeOf(k) === teacher);
-    tasks = tasks.filter(keep); results = results.filter((r: any) => keep(r));
+    tasks = tasks.filter(keep); results = results.filter((r: any) => keep(r) && cycleIds.has(r.cycle_id));
     const doneTask = new Set(results.map((r: any) => r.task_id));
     tasks = tasks.map((k: any) => (doneTask.has(k.id) ? { ...k, status: "DONE" } : k));
     const group = <T>(rows: T[], key: (r: T) => string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = key(r); (m.get(k) || m.set(k, []).get(k)!).push(r); } return m; };
@@ -444,7 +444,7 @@ export function createStudentGrowthService(db: any, opts: { today?: () => string
   handlers.sgSupportList = async ([f], who) => {
     requireAdmin(who);
     const year = S(f?.year) || await currentYear(), L = await library(), cls = f?.classCode ? normClass(f.classCode) : "";
-    const results = (await fetchAll("sg_results", "id,student_uuid,class_code,competency_id,cycle_kind,level,assessed_on,supersedes_id,cycle_id", (q) => q.eq("academic_year", year))).filter((r: any) => !cls || r.class_code === cls);
+    const results = (await fetchAll("sg_results", "id,student_uuid,class_code,competency_id,cycle_kind,level,assessed_on,supersedes_id,cycle_id", (q) => q.eq("academic_year", year))).filter((r: any) => (!cls || r.class_code === cls) && L.byId.get(r.competency_id)?.area_code !== "FLN");
     const m = new Map<string, any[]>(); for (const r of results) { const k = r.student_uuid + "|" + r.competency_id; (m.get(k) || m.set(k, []).get(k)!).push(r); }
     const per = new Map<string, any[]>();
     for (const [, rs] of m) { const pr = progressOf(rs as any), c = L.byId.get(rs[0].competency_id), sup = needsSupport(pr, c?.is_core !== false); if (sup.flag) (per.get(rs[0].student_uuid) || per.set(rs[0].student_uuid, []).get(rs[0].student_uuid)!).push({ competency: c?.name, area: c?.area_code, reason: sup.reason, baseline: pr.baseline, current: pr.current, classCode: rs[0].class_code }); }

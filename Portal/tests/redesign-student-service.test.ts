@@ -16,7 +16,7 @@ const FLN = ['FLN-READ', 'FLN-WRITE', 'FLN-SENT', 'FLN-NUM', 'FLN-ARITH']
 function mk() {
   const s: any = baseSeed(4)
   s.sg_competencies = FLN.map((code, i) => ({ id: 101 + i, code, area_code: 'FLN', name: code }))
-  s.sg_competency_grades = FLN.flatMap((_c, i) => ['1', '2', '3', '4', '5'].map((cl) => ({ competency_id: 101 + i, class_code: cl, l1: 'a', l2: 'b', l3: 'grade-level text', l4: 'd' })))
+  s.sg_competency_grades = FLN.flatMap((_c, i) => ['1', '2', '3', '4', '5'].map((cl) => ({ competency_id: 101 + i, class_code: cl, l1: 'a', l2: 'b', l3: 'grade-level text', l4: 'd', l5: 'e', expected_level: null })))
   s.student_activity_types = [{ code: 'ATHLETICS', label: 'Athletics', strand: 'SPORTS', sort_order: 6, active: true }, { code: 'ASSEMBLY', label: 'Assembly participation', strand: 'SCHOOL', sort_order: 8, active: true }]
   s.student_activities = []; s.se_checks = []; s.sg_cycles = []; s.sg_tasks = []; s.sg_results = []; s.sg_remarks = []; s.student_report_releases = []
   s.hw_timetable = [{ class: '3', weekday: 'Mon', subject: 'Spoken English', teacher_name: 'Anusha', is_activity: false }, { class: '4', weekday: 'Mon', subject: 'Maths', teacher_name: 'Sathish', is_activity: false }]
@@ -144,7 +144,7 @@ describe('FLN assessment (existing SG engine)', () => {
   it('baseline creates cycle, task and result; mode switches to MONTHLY afterwards', async () => {
     const t = mk()
     expect((await t.call('flnRoster', ['1'], 'c1')).mode).toBe('BASELINE')
-    const r = await save(t, 'L2'); expect(r.saved).toBe(1)
+    const r = await save(t, 'L1'); expect(r.saved).toBe(1)
     expect(t.tables.sg_cycles[0]).toMatchObject({ kind: 'BASELINE', period_key: 'FLN-BASE' }); expect(t.tables.sg_tasks[0].status).toBe('DONE')
     const ro = await t.call('flnRoster', ['1'], 'c1'); expect(ro.mode).toBe('MONTHLY'); expect(ro.students.find((s: any) => s.uuid === u1(0)).belowLevel).toBe(true)
   })
@@ -176,6 +176,16 @@ describe('FLN assessment (existing SG engine)', () => {
   it('concurrent saves for the same task do not duplicate a chain slot', async () => {
     const t = mk(); const [a, b] = await Promise.all([save(t, 'L1'), save(t, 'L2')])
     expect(a.saved + b.saved).toBe(2); expect(new Set(t.tables.sg_results.map((r: any) => r.supersedes_id ?? 0)).size).toBe(2)
+  })
+  it('five-step ladder: L5 is accepted; the expected step comes from the class default and can be overridden', async () => {
+    const t = mk()
+    expect((await save(t, 'L5')).saved).toBe(1)                                            // five steps (Blueprint G)
+    const l2 = await t.call('flnSave', [{ classCode: '1', kind: 'BASELINE', entries: [{ uuid: u1(1), code: 'FLN-READ', level: 'L2' }] }], 'c1'); expect(l2.saved).toBe(1)
+    let ro = await t.call('flnRoster', ['1'], 'c1'); expect(ro.domains[0].expected).toBe(2); expect(Object.keys(ro.domains[0].levels)).toEqual(['L1', 'L2', 'L3', 'L4', 'L5'])
+    expect(ro.students.find((s: any) => s.uuid === u1(1)).belowLevel).toBe(false)           // Class 1 expects step 2
+    t.tables.sg_competency_grades.filter((g: any) => g.competency_id === 101 && g.class_code === '1').forEach((g: any) => { g.expected_level = 3 })
+    ro = await t.call('flnRoster', ['1'], 'c1'); expect(ro.students.find((s: any) => s.uuid === u1(1)).belowLevel).toBe(true)   // Management raised the bar
+    const p = await t.call('stuProfile', [u1(1)], 'admin'); expect(p.foundational.find((f: any) => f.code === 'FLN-READ')).toMatchObject({ expectedStep: 3, atGradeLevel: false, levelLabel: 'Step 2' })
   })
   it('refuses when the ladder is not installed', async () => { const t = mk(); t.tables.sg_competencies.length = 0; await expect(t.call('flnRoster', ['1'], 'c1')).rejects.toThrow(/not installed/) })
 })

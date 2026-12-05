@@ -5,7 +5,7 @@
   var P = window.Portal; if (!P) return;
   var RD = window.RD, esc = RD.esc, ROOT, ME = null;
   function api(fn, args) { return P.api(fn, args || [], { overlay: false }); }
-  var FLN_LV = [["L1", "Not yet"], ["L2", "Learning"], ["L3", "At grade level"], ["L4", "Beyond"]], SE_LV = [["SILENT", "Silent"], ["WORDS", "Words"], ["SENTENCES", "Sentences"], ["FLUENT", "Fluent"]];
+  var FLN_LV = [["L1", "Step 1"], ["L2", "Step 2"], ["L3", "Step 3"], ["L4", "Step 4"], ["L5", "Step 5"]], SE_LV = [["SILENT", "Silent"], ["WORDS", "Words"], ["SENTENCES", "Sentences"], ["FLUENT", "Fluent"]];
   var MON = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var fmtMonth = function (m) { return MON[Number(m.slice(5))] + " " + m.slice(0, 4); };
 
@@ -38,21 +38,21 @@
       var base = d.mode === "BASELINE", showAll = base, V = {}, shown;
       d.students.forEach(function (s) { d.domains.forEach(function (dm) { var l = s.levels[dm.code]; if (l) V[s.uuid + "|" + dm.code] = l.level; }); });
       function list() { return d.students.filter(function (s) { return showAll || s.belowLevel || !s.assessed; }); }
-      function doms(s) { return base || showAll || !s.assessed ? d.domains : d.domains.filter(function (dm) { var l = s.levels[dm.code]; return dm.code === "FLN-READ" || dm.code === "FLN-ARITH" ? !l || l.level < "L3" : false; }); }
+      function doms(s) { return base || showAll || !s.assessed ? d.domains : d.domains.filter(function (dm) { var l = s.levels[dm.code]; return dm.code === "FLN-READ" || dm.code === "FLN-ARITH" ? !l || l.level < "L" + dm.expected : false; }); }
       function paint() {
         shown = list();
-        var rows = shown.map(function (s) { return "<tr><td class='rd-names'><b>" + esc(s.name) + "</b></td><td>" + doms(s).map(function (dm) { var cur = V[s.uuid + "|" + dm.code]; return "<div style='margin:3px 0'><span class='x-muted'>" + esc(dm.name) + "</span><div class='rd-lv'>" + FLN_LV.map(function (l) { return "<button data-u='" + s.uuid + "' data-c='" + dm.code + "' data-l='" + l[0] + "' class='" + (cur === l[0] ? "on" : "") + "' title='" + esc(dm.levels[l[0]] || "") + "'>" + esc(l[1]) + "</button>"; }).join("") + "</div></div>"; }).join("") + "</td></tr>"; }).join("");
+        var rows = shown.map(function (s) { return "<tr><td class='rd-names'><b>" + esc(s.name) + "</b></td><td>" + doms(s).map(function (dm) { var cur = V[s.uuid + "|" + dm.code]; return "<div style='margin:3px 0'><span class='x-muted'>" + esc(dm.name) + " · expected step " + esc(dm.expected) + "</span><div class='rd-lv'>" + FLN_LV.map(function (l) { return "<button data-u='" + s.uuid + "' data-c='" + dm.code + "' data-l='" + l[0] + "' class='" + (cur === l[0] ? "on" : "") + "' title='" + esc(dm.levels[l[0]] || "") + "'>" + esc(l[1]) + (l[0] === "L" + dm.expected ? " ★" : "") + "</button>"; }).join("") + "</div></div>"; }).join("") + "</td></tr>"; }).join("");
         RD.$("flb").innerHTML = "<div class='x-scroll'><table class='x-tbl'><thead><tr><th>Student</th><th>Level today</th></tr></thead><tbody>" + rows + "</tbody></table></div>"; count();
       }
       function need() { var n = 0; shown.forEach(function (s) { doms(s).forEach(function (dm) { if (!V[s.uuid + "|" + dm.code]) n++; }); }); return n; }
       function count() { var n = need(); RD.$("flc").textContent = n ? n + " level(s) still to set" : "All set"; }
-      RD.$("fl").innerHTML = "<p class='x-note'>" + (base ? "First check of the year (baseline). Tap “Everyone at grade level”, then change only the exceptions." : "Monthly check: only children below grade level (or not yet assessed) are shown. Change a level only when the child has moved.") + " Hover a level to read what it means.</p>" +
-        "<div class='x-bar no-print'>" + back() + (base ? "<button class='x-btn' id='flall'>Everyone at grade level (all skills)</button>" : "<label><input type='checkbox' id='flsh'> Show all children</label>") + "</div>" +
+      RD.$("fl").innerHTML = "<p class='x-note'>" + (base ? "First check of the year (baseline). Tap “Everyone at the expected step”, then change only the exceptions." : "Monthly check: only children below grade level (or not yet assessed) are shown. Change a level only when the child has moved.") + " Hover a level to read what it means.</p>" +
+        "<div class='x-bar no-print'>" + back() + (base ? "<button class='x-btn' id='flall'>Everyone at the expected step (all skills)</button>" : "<label><input type='checkbox' id='flsh'> Show all children</label>") + "</div>" +
         "<div class='x-card'><div id='flb'></div><div class='rd-sticky'><button class='x-btn primary' id='flsave'>Save assessment</button><span class='x-muted' id='flc'></span></div></div>" +
-        RD.how("Levels use the school's four-step scale (Not yet · Learning · At grade level · Beyond). 'Below grade level' = Reading or Arithmetic under 'At grade level'. Each save adds a new dated record; earlier records are kept and a correction supersedes only the one it replaces.", "sg_competencies (FLN ladders), sg_results (append-only)");
+        RD.how("Each skill has five observable steps (hover a step to read it). The expected step for the class is marked ★. 'Below grade level' = Reading or Arithmetic under the expected step. Each save adds a new dated record; earlier records are kept and a correction supersedes only the one it replaces.", "sg_competencies (FLN ladders), sg_results (append-only)");
       paint();
       RD.$("flb").onclick = function (e) { var b = e.target.closest && e.target.closest("button[data-u]"); if (!b) return; V[b.dataset.u + "|" + b.dataset.c] = b.dataset.l; paint(); };
-      if (base) RD.$("flall").onclick = function () { d.students.forEach(function (s) { d.domains.forEach(function (dm) { V[s.uuid + "|" + dm.code] = "L3"; }); }); paint(); };
+      if (base) RD.$("flall").onclick = function () { d.students.forEach(function (s) { d.domains.forEach(function (dm) { V[s.uuid + "|" + dm.code] = "L" + dm.expected; }); }); paint(); };
       else RD.$("flsh").onchange = function () { showAll = this.checked; paint(); };
       RD.$("flsave").onclick = function () {
         if (base && need()) { RD.toast("Set a level for every child and skill (use the first button, then change the exceptions)", false); return; }

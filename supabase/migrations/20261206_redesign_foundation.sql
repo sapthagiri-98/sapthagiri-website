@@ -153,44 +153,55 @@ do $$ declare s record; begin
   loop execute format('grant usage, select on sequence %s to service_role', s.seq); end loop;
 end $$;
 
--- ---- 9. FLN ladders (inactive library rows; see header) ----
--- Seed FLN ladders into the EXISTING Student Growth library (active=false: the generic SG task generator never creates FLN tasks;
--- FLN tasks are created only by the FLN assessment workflow). Starter content written for this project, NOT an official SCERT/NIPUN text:
--- teachers/management must review the wording before the first baseline.
+-- ---- 9. FLN ladders: FIVE observable steps per domain (Product Blueprint section G) ----
+-- Seeded into the EXISTING Student Growth library (active=false: the generic SG task generator never creates FLN tasks; FLN tasks are
+-- created only by the FLN assessment workflow). The step wording is the project's own plain, observable description. It is NOT an official
+-- SCERT/NIPUN text and has NOT been checked against curriculum documents: Management/teachers must review it, and may edit the expected
+-- step per class in Management Home > Spoken English & FLN. The expected step (grade level) is stored per class and domain.
+alter table app.sg_competency_grades add column if not exists l5 text;
+alter table app.sg_competency_grades add column if not exists expected_level smallint check (expected_level between 1 and 5);
+do $$ declare c text; begin   -- widen the result level check from L1..L4 to L1..L5 (existing values stay valid; no row is changed)
+  for c in select conname from pg_constraint where conrelid='app.sg_results'::regclass and contype='c' and pg_get_constraintdef(oid) like '%L4%' loop
+    execute format('alter table app.sg_results drop constraint %I', c);
+  end loop;
+  if not exists (select 1 from pg_constraint where conname='sg_results_level_l5_ck') then
+    alter table app.sg_results add constraint sg_results_level_l5_ck check (level in ('L1','L2','L3','L4','L5'));
+  end if;
+end $$;
 insert into app.sg_areas(code,name,sort_order,active) values ('FLN','Foundational literacy and numeracy',6,true) on conflict (code) do nothing;
 insert into app.sg_competencies(code,area_code,name,objective,instructions,criteria,activity,is_core,sort_order,active) values
-('FLN-READ','FLN','Reading','Reads independently in the medium of instruction','Ask the child to do the task for the level; record the highest level reached independently.','The child does the grade-level task for this domain without help.','Short oral or written task chosen by the class teacher.',false,10,false),
-('FLN-WRITE','FLN','Writing','Writes independently in the medium of instruction','Ask the child to do the task for the level; record the highest level reached independently.','The child does the grade-level task for this domain without help.','Short oral or written task chosen by the class teacher.',false,11,false),
-('FLN-SENT','FLN','Sentence formation','Forms correct sentences','Ask the child to do the task for the level; record the highest level reached independently.','The child does the grade-level task for this domain without help.','Short oral or written task chosen by the class teacher.',false,12,false),
-('FLN-NUM','FLN','Number recognition','Reads and writes numbers','Ask the child to do the task for the level; record the highest level reached independently.','The child does the grade-level task for this domain without help.','Short oral or written task chosen by the class teacher.',false,13,false),
-('FLN-ARITH','FLN','Arithmetic','Does basic number operations','Ask the child to do the task for the level; record the highest level reached independently.','The child does the grade-level task for this domain without help.','Short oral or written task chosen by the class teacher.',false,14,false)
+('FLN-READ','FLN','Reading','Reads independently in the medium of instruction','Ask the child to do the task for a step; record the highest step reached independently, without help.','A step counts only when the child does the task alone.','Short oral or written task chosen by the class teacher.',false,10,false),
+('FLN-WRITE','FLN','Writing','Writes independently in the medium of instruction','Ask the child to do the task for a step; record the highest step reached independently, without help.','A step counts only when the child does the task alone.','Short oral or written task chosen by the class teacher.',false,11,false),
+('FLN-SENT','FLN','Sentence formation','Forms correct sentences','Ask the child to do the task for a step; record the highest step reached independently, without help.','A step counts only when the child does the task alone.','Short oral or written task chosen by the class teacher.',false,12,false),
+('FLN-NUM','FLN','Number recognition','Reads and writes numbers','Ask the child to do the task for a step; record the highest step reached independently, without help.','A step counts only when the child does the task alone.','Short oral or written task chosen by the class teacher.',false,13,false),
+('FLN-ARITH','FLN','Arithmetic','Does basic number operations','Ask the child to do the task for a step; record the highest step reached independently, without help.','A step counts only when the child does the task alone.','Short oral or written task chosen by the class teacher.',false,14,false)
 on conflict (code) do nothing;
-insert into app.sg_competency_grades(competency_id,class_code,l1,l2,l3,l4)
-select c.id,v.cls,v.l1,v.l2,v.l3,v.l4 from (values
-('FLN-READ','1','Cannot yet do this, even with help','Does part of it or needs help','Reads simple 2–3 letter words','Does it independently in new situations; above grade expectation'),
-('FLN-READ','2','Cannot yet do this, even with help','Does part of it or needs help','Reads short sentences fluently','Does it independently in new situations; above grade expectation'),
-('FLN-READ','3','Cannot yet do this, even with help','Does part of it or needs help','Reads a short paragraph with understanding','Does it independently in new situations; above grade expectation'),
-('FLN-READ','4','Cannot yet do this, even with help','Does part of it or needs help','Reads a story and answers questions','Does it independently in new situations; above grade expectation'),
-('FLN-READ','5','Cannot yet do this, even with help','Does part of it or needs help','Reads grade-level text fluently and explains the main idea','Does it independently in new situations; above grade expectation'),
-('FLN-WRITE','1','Cannot yet do this, even with help','Does part of it or needs help','Writes letters and simple words','Does it independently in new situations; above grade expectation'),
-('FLN-WRITE','2','Cannot yet do this, even with help','Does part of it or needs help','Writes short sentences','Does it independently in new situations; above grade expectation'),
-('FLN-WRITE','3','Cannot yet do this, even with help','Does part of it or needs help','Writes 3–4 connected sentences','Does it independently in new situations; above grade expectation'),
-('FLN-WRITE','4','Cannot yet do this, even with help','Does part of it or needs help','Writes a short paragraph','Does it independently in new situations; above grade expectation'),
-('FLN-WRITE','5','Cannot yet do this, even with help','Does part of it or needs help','Writes a short passage with correct spelling','Does it independently in new situations; above grade expectation'),
-('FLN-SENT','1','Cannot yet do this, even with help','Does part of it or needs help','Says a sentence about a picture','Does it independently in new situations; above grade expectation'),
-('FLN-SENT','2','Cannot yet do this, even with help','Does part of it or needs help','Forms a sentence from given words','Does it independently in new situations; above grade expectation'),
-('FLN-SENT','3','Cannot yet do this, even with help','Does part of it or needs help','Forms and orders sentences correctly','Does it independently in new situations; above grade expectation'),
-('FLN-SENT','4','Cannot yet do this, even with help','Does part of it or needs help','Writes sentences using the correct tense','Does it independently in new situations; above grade expectation'),
-('FLN-SENT','5','Cannot yet do this, even with help','Does part of it or needs help','Combines sentences logically','Does it independently in new situations; above grade expectation'),
-('FLN-NUM','1','Cannot yet do this, even with help','Does part of it or needs help','Recognises numbers 1 to 99','Does it independently in new situations; above grade expectation'),
-('FLN-NUM','2','Cannot yet do this, even with help','Does part of it or needs help','Recognises numbers up to 999','Does it independently in new situations; above grade expectation'),
-('FLN-NUM','3','Cannot yet do this, even with help','Does part of it or needs help','Recognises numbers up to 9,999','Does it independently in new situations; above grade expectation'),
-('FLN-NUM','4','Cannot yet do this, even with help','Does part of it or needs help','Recognises numbers up to 99,999','Does it independently in new situations; above grade expectation'),
-('FLN-NUM','5','Cannot yet do this, even with help','Does part of it or needs help','Reads and writes numbers with place value up to 9,99,999','Does it independently in new situations; above grade expectation'),
-('FLN-ARITH','1','Cannot yet do this, even with help','Does part of it or needs help','Adds and subtracts within 20','Does it independently in new situations; above grade expectation'),
-('FLN-ARITH','2','Cannot yet do this, even with help','Does part of it or needs help','Adds and subtracts two-digit numbers','Does it independently in new situations; above grade expectation'),
-('FLN-ARITH','3','Cannot yet do this, even with help','Does part of it or needs help','Adds and subtracts three-digit numbers with carrying; knows tables 2–5','Does it independently in new situations; above grade expectation'),
-('FLN-ARITH','4','Cannot yet do this, even with help','Does part of it or needs help','Multiplies and divides simple numbers','Does it independently in new situations; above grade expectation'),
-('FLN-ARITH','5','Cannot yet do this, even with help','Does part of it or needs help','Uses all four operations with larger numbers','Does it independently in new situations; above grade expectation')
-) as v(code,cls,l1,l2,l3,l4) join app.sg_competencies c on c.code=v.code
+insert into app.sg_competency_grades(competency_id,class_code,l1,l2,l3,l4,l5,expected_level)
+select c.id,v.cls,v.l1,v.l2,v.l3,v.l4,v.l5,v.ex from (values
+('FLN-READ','1','Recognises some letters or aksharas','Reads simple words','Reads short sentences','Reads a short paragraph and answers a question about it','Reads a story or passage fluently and explains the main idea',2),
+('FLN-READ','2','Recognises some letters or aksharas','Reads simple words','Reads short sentences','Reads a short paragraph and answers a question about it','Reads a story or passage fluently and explains the main idea',3),
+('FLN-READ','3','Recognises some letters or aksharas','Reads simple words','Reads short sentences','Reads a short paragraph and answers a question about it','Reads a story or passage fluently and explains the main idea',4),
+('FLN-READ','4','Recognises some letters or aksharas','Reads simple words','Reads short sentences','Reads a short paragraph and answers a question about it','Reads a story or passage fluently and explains the main idea',5),
+('FLN-READ','5','Recognises some letters or aksharas','Reads simple words','Reads short sentences','Reads a short paragraph and answers a question about it','Reads a story or passage fluently and explains the main idea',5),
+('FLN-WRITE','1','Copies letters or aksharas','Writes simple words','Writes short sentences','Writes 3–4 connected sentences','Writes a short paragraph with mostly correct spelling',2),
+('FLN-WRITE','2','Copies letters or aksharas','Writes simple words','Writes short sentences','Writes 3–4 connected sentences','Writes a short paragraph with mostly correct spelling',3),
+('FLN-WRITE','3','Copies letters or aksharas','Writes simple words','Writes short sentences','Writes 3–4 connected sentences','Writes a short paragraph with mostly correct spelling',4),
+('FLN-WRITE','4','Copies letters or aksharas','Writes simple words','Writes short sentences','Writes 3–4 connected sentences','Writes a short paragraph with mostly correct spelling',5),
+('FLN-WRITE','5','Copies letters or aksharas','Writes simple words','Writes short sentences','Writes 3–4 connected sentences','Writes a short paragraph with mostly correct spelling',5),
+('FLN-SENT','1','Names objects or pictures in single words','Says a sentence about a picture','Makes a sentence from given words','Puts words in order to make correct sentences','Joins sentences to tell a short event in order',2),
+('FLN-SENT','2','Names objects or pictures in single words','Says a sentence about a picture','Makes a sentence from given words','Puts words in order to make correct sentences','Joins sentences to tell a short event in order',3),
+('FLN-SENT','3','Names objects or pictures in single words','Says a sentence about a picture','Makes a sentence from given words','Puts words in order to make correct sentences','Joins sentences to tell a short event in order',4),
+('FLN-SENT','4','Names objects or pictures in single words','Says a sentence about a picture','Makes a sentence from given words','Puts words in order to make correct sentences','Joins sentences to tell a short event in order',5),
+('FLN-SENT','5','Names objects or pictures in single words','Says a sentence about a picture','Makes a sentence from given words','Puts words in order to make correct sentences','Joins sentences to tell a short event in order',5),
+('FLN-NUM','1','Recognises numbers 1 to 9','Recognises numbers up to 99','Recognises numbers up to 999','Recognises numbers up to 9,999','Reads and writes numbers up to 99,999 using place value',2),
+('FLN-NUM','2','Recognises numbers 1 to 9','Recognises numbers up to 99','Recognises numbers up to 999','Recognises numbers up to 9,999','Reads and writes numbers up to 99,999 using place value',3),
+('FLN-NUM','3','Recognises numbers 1 to 9','Recognises numbers up to 99','Recognises numbers up to 999','Recognises numbers up to 9,999','Reads and writes numbers up to 99,999 using place value',4),
+('FLN-NUM','4','Recognises numbers 1 to 9','Recognises numbers up to 99','Recognises numbers up to 999','Recognises numbers up to 9,999','Reads and writes numbers up to 99,999 using place value',5),
+('FLN-NUM','5','Recognises numbers 1 to 9','Recognises numbers up to 99','Recognises numbers up to 999','Recognises numbers up to 9,999','Reads and writes numbers up to 99,999 using place value',5),
+('FLN-ARITH','1','Counts objects up to 20','Adds and subtracts single-digit numbers','Adds and subtracts two-digit numbers','Multiplies and divides using tables','Solves two-step word problems with the four operations',2),
+('FLN-ARITH','2','Counts objects up to 20','Adds and subtracts single-digit numbers','Adds and subtracts two-digit numbers','Multiplies and divides using tables','Solves two-step word problems with the four operations',3),
+('FLN-ARITH','3','Counts objects up to 20','Adds and subtracts single-digit numbers','Adds and subtracts two-digit numbers','Multiplies and divides using tables','Solves two-step word problems with the four operations',4),
+('FLN-ARITH','4','Counts objects up to 20','Adds and subtracts single-digit numbers','Adds and subtracts two-digit numbers','Multiplies and divides using tables','Solves two-step word problems with the four operations',5),
+('FLN-ARITH','5','Counts objects up to 20','Adds and subtracts single-digit numbers','Adds and subtracts two-digit numbers','Multiplies and divides using tables','Solves two-step word problems with the four operations',5)
+) as v(code,cls,l1,l2,l3,l4,l5,ex) join app.sg_competencies c on c.code=v.code
 on conflict (competency_id,class_code) do nothing;

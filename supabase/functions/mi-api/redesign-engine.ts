@@ -17,6 +17,7 @@ export const CUTOFF: Record<string, string> = { Morning: "11:00", Afternoon: "15
 export const CONFIG = { marksLateDays: 7, behindPts: 10, slightlyBehindPts: 0, readyDaysBeforeExam: 7, noUpdateDays: 21, repeatOmissions: 3, lateStaffPerMonth: 3, speakingStaleDays: 45, flnRecheckDays: 30, repeatWeekdayGaps: 3, marksRepeatBuckets: 2 };
 export const FLN_CLASSES = ["1", "2", "3", "4", "5"];
 export const FLN_CODES = ["FLN-READ", "FLN-WRITE", "FLN-SENT", "FLN-NUM", "FLN-ARITH"];
+export const FLN_EXPECTED_DEFAULT: Record<string, number> = { "1": 2, "2": 3, "3": 4, "4": 5, "5": 5 };   // proposed grade-level step per class; editable by Management (sg_competency_grades.expected_level)
 export const FLN_BELOW_CODES = ["FLN-READ", "FLN-ARITH"];            // G4: below grade level in reading or arithmetic
 export const SE_LEVELS = ["SILENT", "WORDS", "SENTENCES", "FLUENT"];
 export const seNum = (l: string) => SE_LEVELS.indexOf(l);             // -1 when invalid
@@ -264,8 +265,10 @@ export function spokenEnglish(lessons: LessonX[], prog: ProgX[], checks: { stude
 
 // ------------------------------------------------------------------ G. FLN
 export interface FlnRes { id: number; student_uuid: string; competency_code: string; level: string; assessed_on: string; cycle_kind: string; supersedes_id?: number | null }
-const lvN = (l: string) => ["L1", "L2", "L3", "L4"].indexOf(l) + 1;
-export function flnStatus(results: FlnRes[], roster: Record<string, string[]>, today: string) {
+const lvN = (l: string) => ["L1", "L2", "L3", "L4", "L5"].indexOf(l) + 1;
+/** `expected` is keyed "class|domainCode" (from sg_competency_grades.expected_level); missing keys fall back to FLN_EXPECTED_DEFAULT. */
+export function flnStatus(results: FlnRes[], roster: Record<string, string[]>, today: string, expected: Record<string, number> = {}) {
+  const exp = (cls: string, code: string) => expected[cls + "|" + code] || FLN_EXPECTED_DEFAULT[cls] || 3;
   const sup = new Set(results.map((r) => r.supersedes_id).filter(Boolean)), eff = results.filter((r) => !sup.has(r.id) && lvN(r.level) > 0);
   const by = new Map<string, FlnRes[]>(); for (const r of eff) { const k = r.student_uuid + "|" + r.competency_code; (by.get(k) || by.set(k, []).get(k)!).push(r); }
   const rows: any[] = [];
@@ -277,14 +280,14 @@ export function flnStatus(results: FlnRes[], roster: Record<string, string[]>, t
       assessed++; if (mine.some((r) => r.cycle_kind === "BASELINE")) baseline++;
       const d = mine.map((r) => r.assessed_on).sort().pop()!; if (d > lastDate) lastDate = d;
       const lowDomains: string[] = [], lowDates: string[] = [];
-      for (const code of FLN_BELOW_CODES) { const rs = (by.get(u + "|" + code) || []).sort((a, b) => a.assessed_on.localeCompare(b.assessed_on) || a.id - b.id); if (!rs.length) continue; if (lvN(rs[rs.length - 1].level) < 3) { lowDomains.push(code); lowDates.push(rs[rs.length - 1].assessed_on); } }
+      for (const code of FLN_BELOW_CODES) { const rs = (by.get(u + "|" + code) || []).sort((a, b) => a.assessed_on.localeCompare(b.assessed_on) || a.id - b.id); if (!rs.length) continue; if (lvN(rs[rs.length - 1].level) < exp(cls, code)) { lowDomains.push(code); lowDates.push(rs[rs.length - 1].assessed_on); } }
       for (const code of FLN_CODES) { const rs = (by.get(u + "|" + code) || []).sort((a, b) => a.assessed_on.localeCompare(b.assessed_on) || a.id - b.id); if (rs.length >= 2 && lvN(rs[rs.length - 1].level) > lvN(rs[0].level)) gained++; }
       if (lowDomains.length) { below++; const lastU = lowDates.sort()[0]; const stale = daysBetween(lastU, today) > CONFIG.flnRecheckDays; if (stale) notRechecked++; supportList.push({ studentUuid: u, domains: lowDomains, lastAssessed: lastU, notRechecked: stale }); }
       else atLevel++;
     }
     rows.push({ classCode: cls, students: stu.length, assessed, notAssessed: stu.length - assessed, baselineDone: baseline, atGradeLevel: atLevel, belowGradeLevel: below, competenciesImproved: gained, belowNotRechecked: notRechecked, lastAssessment: lastDate || null, supportList });
   }
-  return { rows, definition: "Below grade level = latest Reading or Arithmetic level is under L3 (Competent). Students not yet assessed are 'not assessed', never counted as below level." };
+  return { rows, definition: "Below grade level = the latest Reading or Arithmetic step is lower than the expected step for the class (five-step ladder; expected steps are the school's own proposal and can be changed by Management). Students not yet assessed are 'not assessed', never counted as below level." };
 }
 
 // ------------------------------------------------------------------ home

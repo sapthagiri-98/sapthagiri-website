@@ -164,6 +164,16 @@ describe('F/G — Spoken English and FLN', () => {
   })
 })
 
+describe('FLN five-step expected step', () => {
+  const R = (id: number, u: string, code: string, level: string) => ({ id, student_uuid: u, competency_code: code, level, assessed_on: '2026-12-01', cycle_kind: 'BASELINE', supersedes_id: null as number | null })
+  it('expected step differs by class and is overridable; L5 counts; unassessed never below', () => {
+    const res = [R(1, 'a', 'FLN-READ', 'L3'), R(2, 'b', 'FLN-READ', 'L5')]
+    expect(flnStatus(res, { '1': ['a', 'b', 'c'] }, '2026-12-04').rows[0]).toMatchObject({ belowGradeLevel: 0, atGradeLevel: 2, notAssessed: 1 })   // Class 1 expects step 2
+    expect(flnStatus(res, { '3': ['a', 'b'] }, '2026-12-04').rows[0]).toMatchObject({ belowGradeLevel: 1, atGradeLevel: 1 })                       // Class 3 expects step 4
+    expect(flnStatus(res, { '3': ['a', 'b'] }, '2026-12-04', { '3|FLN-READ': 3 }).rows[0]).toMatchObject({ belowGradeLevel: 0 })                   // override
+  })
+})
+
 describe('home cards', () => {
   it('shows Not available instead of guessing', () => {
     const c: any = homeCards({ attendance: null, marks: { available: false, reason: 'map' }, syllabus: null, fees: null, fln: null, today: '2026-12-04' })

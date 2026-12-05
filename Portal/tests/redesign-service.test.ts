@@ -17,7 +17,7 @@ function mk(over: any = {}, staffFetch?: any) {
 describe('authorisation', () => {
   it('every school-wide handler refuses teachers, DTP and anonymous', async () => {
     const t = mk()
-    for (const fn of ['rdHome', 'rdAttendance', 'rdMarks', 'rdSyllabus', 'rdFees', 'rdSpokenFln', 'rdTeachers', 'rdExamMapGet', 'rdExamMapConfirm'])
+    for (const fn of ['rdHome', 'rdAttendance', 'rdMarks', 'rdSyllabus', 'rdFees', 'rdSpokenFln', 'rdTeachers', 'rdExamMapGet', 'rdExamMapConfirm', 'rdScopeGet', 'rdScopeSave', 'rdFlnLadder', 'rdFlnExpectSave'])
       for (const tok of ['t4', 'dtp']) await expect(t.call(fn, [{ items: [{ plan_exam_name: 'x', bucket: 'y' }] }], tok), fn + ' ' + tok).rejects.toThrow(/Management only/)
     await expect((createRedesignService(t.db) as any).handlers.rdHome([], null)).rejects.toThrow(/Management only/)
   })
@@ -82,5 +82,39 @@ describe('My Work is scoped to the caller', () => {
     const mine = await t.call('rdMyWork', [], 't4'); expect(mine.inChargeOf).toEqual(['1']); expect(mine.tasks.map((x: any) => x.classCode)).toEqual(['1'])
     const none = await t.call('rdMyWork', [], 't2'); expect(none.inChargeOf).toEqual(['LKG']); expect(none.subjects).toEqual([])
     await expect((createRedesignService(t.db) as any).handlers.rdMyWork([], null)).rejects.toThrow(/Not allowed/)
+  })
+})
+
+describe('exam syllabus scope (configuration workflow)', () => {
+  const setup = (t: any) => {
+    t.tables.exam_plan.push({ exam_name: 'FA-3', exam_date: '2026-12-20', class: '4', subject: 'Maths' }, { exam_name: 'FA-3', exam_date: '2026-12-21', class: '4', subject: 'Science' })
+    for (let i = 1; i <= 5; i++) t.tables.syllabus_lessons.push({ class: '4', subject: 'Maths', name: 'M' + i, sort_order: i, target_month: 'July', item_type: 'Lesson' })
+    t.tables.syllabus_lessons.push({ class: '4', subject: 'Maths', name: 'SE', sort_order: 9, target_month: 'July', item_type: 'SpokenEnglish' })
+  }
+  it('lists exams, then subjects with lessons (spoken English excluded) and the current scope', async () => {
+    const t = mk(); setup(t)
+    expect((await t.call('rdScopeGet', [{}], 'admin')).exams).toEqual(['FA-3'])
+    const g = await t.call('rdScopeGet', [{ examName: 'FA-3', classCode: '4' }], 'admin')
+    expect(g.subjects.map((s: any) => s.subject)).toEqual(['Maths', 'Science']); expect(g.subjects[0].lessons).toHaveLength(5); expect(g.subjects[0].lastLessonSort).toBeNull()
+  })
+  it('saves, updates, clears; rejects invalid lesson / subject not in exam; audits; changes the readiness result', async () => {
+    const t = mk(); setup(t)
+    await t.call('rdScopeSave', [{ examName: 'FA-3', classCode: '4', items: [{ subject: 'Maths', lastLessonSort: 3 }] }], 'admin')
+    expect(t.tables.exam_syllabus_scope).toEqual([expect.objectContaining({ subject: 'Maths', last_lesson_sort: 3, set_by: 'Principal' })])
+    await t.call('rdScopeSave', [{ examName: 'FA-3', classCode: '4', items: [{ subject: 'Maths', lastLessonSort: 4 }] }], 'admin'); expect(t.tables.exam_syllabus_scope).toHaveLength(1); expect(t.tables.exam_syllabus_scope[0].last_lesson_sort).toBe(4)
+    await expect(t.call('rdScopeSave', [{ examName: 'FA-3', classCode: '4', items: [{ subject: 'Maths', lastLessonSort: 99 }] }], 'admin')).rejects.toThrow(/Pick a lesson/)
+    await expect(t.call('rdScopeSave', [{ examName: 'FA-3', classCode: '4', items: [{ subject: 'Telugu', lastLessonSort: 1 }] }], 'admin')).rejects.toThrow(/not part of/)
+    await expect(t.call('rdScopeSave', [{ examName: '', classCode: '4', items: [{ subject: 'Maths', lastLessonSort: 1 }] }], 'admin')).rejects.toThrow(/Choose an exam/)
+    await t.call('rdScopeSave', [{ examName: 'FA-3', classCode: '4', items: [{ subject: 'Maths', lastLessonSort: null }] }], 'admin'); expect(t.tables.exam_syllabus_scope).toHaveLength(0)
+  })
+})
+describe('FLN ladder configuration', () => {
+  it('shows five steps and saves expected steps with validation', async () => {
+    const t = mk(); t.tables.sg_competencies = []; t.tables.sg_competency_grades = []; t.tables.sg_results = t.tables.sg_results || []; t.tables.sg_competencies.push({ id: 101, code: 'FLN-READ', name: 'Reading' }); t.tables.sg_competency_grades.push({ competency_id: 101, class_code: '2', l1: 'a', l2: 'b', l3: 'c', l4: 'd', l5: 'e', expected_level: null })
+    const g = await t.call('rdFlnLadder', [], 'admin'); expect(g.available).toBe(true); expect(g.domains[0].byClass['2']).toMatchObject({ steps: ['a', 'b', 'c', 'd', 'e'], expected: 3 }); expect(g.note).toMatch(/not been checked against SCERT/)
+    await t.call('rdFlnExpectSave', [{ items: [{ classCode: '2', code: 'FLN-READ', expected: 4 }] }], 'admin'); expect(t.tables.sg_competency_grades[0].expected_level).toBe(4)
+    await expect(t.call('rdFlnExpectSave', [{ items: [{ classCode: '2', code: 'FLN-READ', expected: 6 }] }], 'admin')).rejects.toThrow(/Invalid/)
+    await expect(t.call('rdFlnExpectSave', [{ items: [{ classCode: '9', code: 'FLN-READ', expected: 2 }] }], 'admin')).rejects.toThrow(/Invalid/)
+    await expect(t.call('rdFlnExpectSave', [{ items: [{ classCode: '3', code: 'FLN-READ', expected: 2 }] }], 'admin')).rejects.toThrow(/No ladder row/)
   })
 })

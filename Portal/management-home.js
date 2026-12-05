@@ -82,8 +82,9 @@
       el.innerHTML = "<div class='x-stats'><div class='x-stat " + (s.totals.behind ? "hot" : "ok") + "'><b>" + s.totals.behind + "</b><span>behind plan (&gt; 10 pts)</span></div><div class='x-stat'><b>" + s.totals.slightlyBehind + "</b><span>slightly behind</span></div><div class='x-stat ok'><b>" + s.totals.onTrack + "</b><span>on track</span></div></div>" +
         "<div class='x-card'><h4>Class-subjects, most behind first</h4>" + RD.drill(["Class", "Subject", "Teacher", "Next exam", "Expected", "Actual", "Status"], rows) + "</div>" +
         "<div class='x-card'><h4>Syllabus finished before exams</h4>" + (s.finishedBeforeExam.length ? RD.drill(["Exam", "Class-subjects", "Finished 7+ days before"], s.finishedBeforeExam.map(function (e) { return { cells: [esc(e.exam), esc(e.total), esc(e.ready + " (" + Math.round(e.ready / e.total * 100) + "%)")] }; })) : "<div class='x-empty rd-na'>" + (s.mappingConfirmed ? "No mapped exam has been held yet." : "Confirm the exam mapping on the Exams & marks view to see this.") + "</div>") + "</div>" +
-        (s.totals.withoutTargets ? "<div class='x-muted'>" + s.totals.withoutTargets + " class-subject(s) have no planned month on any lesson and are not shown (Not available).</div>" : "") +
+        "<div class='x-card' id='scope'></div>" + (s.totals.withoutTargets ? "<div class='x-muted'>" + s.totals.withoutTargets + " class-subject(s) have no planned month on any lesson and are not shown (Not available).</div>" : "") +
         RD.how("expected % = lessons whose planned month has passed (the current month counts in proportion to the days gone) ÷ lessons with a planned month; actual % = lessons marked completed ÷ the same lessons; behind = more than 10 points under expected. Spoken English lessons are tracked separately.", "syllabus_lessons (target_month), syllabus_lesson_progress, exam_plan, optional exam_syllabus_scope");
+      scopeUI(RD.$("scope"));
     });
   }
 
@@ -126,8 +127,44 @@
       var se = d.spoken.rows, fl = d.fln;
       el.innerHTML = "<div class='rd-two'><div class='x-card'><h4>Spoken English</h4>" + RD.drill(["Class", "Lessons taught", "Checked", "Speaking sentences+", "Movement"], se.map(function (r) { return { cells: [esc(RD.cls(r.classCode)), r.adherencePct == null ? "<span class='rd-na'>not available</span>" : esc(r.lessonsTaught + " of " + r.lessonsPlanned + " (" + r.adherencePct + "%)"), r.checked ? esc(r.checked + " of " + r.students) : RD.badge("not checked", "warn"), r.checked ? esc(r.speaking + " of " + r.checked) : "—", r.comparable ? esc(r.rose + " of " + r.comparable + " moved up") : "<span class='rd-na'>needs 2 checks</span>"], detail: r.checked ? esc(Object.keys(r.distribution).map(function (k) { return SE_NAMES[k] + ": " + r.distribution[k]; }).join(" · ")) + ". Last check: " + esc(r.lastCheckMonth) + "." + (r.stale ? " <b>Not re-checked for 6+ weeks.</b>" : "") : "No monthly speaking check has been recorded for this class." }; })) + "<div class='x-muted'>" + esc(d.spoken.note) + "</div></div>" +
         "<div class='x-card'><h4>Foundational learning (Classes 1–5)</h4>" + (fl.ladderConfigured ? RD.drill(["Class", "Assessed", "At grade level", "Below", "Improved", "Last check"], fl.rows.map(function (r) { return { cells: [esc(RD.cls(r.classCode)), r.assessed ? esc(r.assessed + " of " + r.students) : RD.badge("not assessed", "warn"), esc(r.atGradeLevel), r.belowGradeLevel ? RD.badge(r.belowGradeLevel, "warn") : "0", esc(r.competenciesImproved), r.lastAssessment ? esc(r.lastAssessment) + (r.belowNotRechecked ? " " + RD.badge(r.belowNotRechecked + " not re-checked", "bad") : "") : "—"], detail: r.supportList.length ? "<b>Children needing support:</b> <span class='rd-names'>" + r.supportList.map(function (x) { return esc(x.name) + " (" + x.domains.map(function (c) { return DOM[c] || c; }).join(", ") + (x.notRechecked ? ", not re-checked" : "") + ")"; }).join("; ") + "</span>" : r.assessed ? "No child is below grade level." : "No FLN assessment has been recorded for this class yet — class teachers record the baseline from My Work." }; })) + "<div class='x-muted'>" + esc(fl.definition) + "</div>" : RD.na("the FLN ladder has not been installed in the database yet")) + "</div></div>" +
-        RD.how("Spoken English: lessons marked taught ÷ lessons planned by their month; speaking level = the teacher's monthly 4-level check. FLN: latest Reading/Arithmetic level under 'At grade level' = below; children not yet assessed are 'not assessed', never counted as below.", "syllabus_lessons (SpokenEnglish), se_checks, sg_results (FLN ladders)");
+        RD.how("Spoken English: lessons marked taught ÷ lessons planned by their month; speaking level = the teacher's monthly 4-level check. FLN: five-step ladder; a child is below grade level when the latest Reading or Arithmetic step is lower than the class's expected step; children not yet assessed are 'not assessed', never counted as below.", "syllabus_lessons (SpokenEnglish), se_checks, sg_results (FLN ladders)") + "<div class='x-card' id='ladder'></div>";
+      ladderUI(RD.$("ladder"));
     });
+  }
+
+
+  /* Exam coverage: which lessons each exam covers (falls back to the planned month when not set). */
+  function scopeUI(box) {
+    var cur = { exam: "", cls: "" };
+    function shell(g) {
+      box.innerHTML = "<h4>Exam coverage — which lessons does each exam cover?</h4><p class='x-muted'>Optional. Where nothing is set, the lesson plan's months decide what an exam covers. Setting the last lesson an exam covers makes the 'syllabus finished before exam' count exact.</p>" +
+        "<div class='x-bar'><select id='sce'><option value=''>Choose an exam…</option>" + g.exams.map(function (e) { return "<option" + (e === cur.exam ? " selected" : "") + ">" + esc(e) + "</option>"; }).join("") + "</select> <select id='scc'><option value=''>Class…</option>" + g.classes.map(function (c) { return "<option value='" + c + "'" + (c === cur.cls ? " selected" : "") + ">" + esc(RD.cls(c)) + "</option>"; }).join("") + "</select></div><div id='scb'></div>";
+      RD.$("sce").onchange = RD.$("scc").onchange = function () { cur.exam = RD.$("sce").value; cur.cls = RD.$("scc").value; body(); };
+      if (cur.exam && cur.cls) body();
+    }
+    function body() {
+      var b = RD.$("scb"); if (!cur.exam || !cur.cls) { b.innerHTML = ""; return; }
+      RD.load(b, api("rdScopeGet", [{ examName: cur.exam, classCode: cur.cls }]), function (g) {
+        if (!g.subjects.length) { b.innerHTML = "<div class='x-empty rd-na'>This exam has no subjects planned for " + esc(RD.cls(cur.cls)) + ".</div>"; return; }
+        b.innerHTML = "<div class='x-scroll'><table class='x-tbl'><thead><tr><th>Subject</th><th>Exam date</th><th>Exam covers lessons up to</th></tr></thead><tbody>" + g.subjects.map(function (s, i) {
+          return "<tr><td><b>" + esc(s.subject) + "</b></td><td>" + esc(s.examDate || "—") + "</td><td>" + (s.lessons.length ? "<select data-i='" + i + "'><option value=''>Use the lesson plan's months (default)</option>" + s.lessons.map(function (l) { return "<option value='" + l.sort + "'" + (s.lastLessonSort === l.sort ? " selected" : "") + ">" + esc(l.sort + ". " + l.name) + "</option>"; }).join("") + "</select>" : "<span class='rd-na'>no lessons in the syllabus</span>") + "</td></tr>"; }).join("") + "</tbody></table></div><div class='x-bar'><button class='x-btn primary' id='scs'>Save coverage</button></div>";
+        RD.$("scs").onclick = function () {
+          var items = g.subjects.filter(function (s) { return s.lessons.length; }).map(function (s) { var i = g.subjects.indexOf(s), v = b.querySelector("select[data-i='" + i + "']").value; return { subject: s.subject, lastLessonSort: v === "" ? null : Number(v) }; });
+          RD.$("scs").disabled = true; api("rdScopeSave", [{ examName: cur.exam, classCode: cur.cls, items: items }]).then(function (r) { RD.toast("Saved (" + r.set + " set, " + r.cleared + " back to default)"); syllabus(); }).catch(function (e) { RD.$("scs").disabled = false; RD.toast(e.message, false); });
+        };
+      });
+    }
+    api("rdScopeGet", []).then(shell).catch(function (e) { box.innerHTML = RD.na(e.message); });
+  }
+
+  /* FLN ladder: the five steps and the expected (grade-level) step per class — Management can adjust the expected step. */
+  function ladderUI(box) {
+    api("rdFlnLadder", []).then(function (g) {
+      if (!g.available) { box.innerHTML = "<h4>FLN ladder</h4>" + RD.na(g.reason); return; }
+      var rows = g.domains.map(function (d) { return { cells: [esc(d.name), g.classes.map(function (c) { var x = d.byClass[c]; return x ? esc(RD.cls(c)) + ": step " + esc(x.expected) : ""; }).join(" · ")], detail: "<table class='x-tbl'><tr><th>Class</th><th>Step 1</th><th>Step 2</th><th>Step 3</th><th>Step 4</th><th>Step 5</th><th>Expected step</th></tr>" + g.classes.map(function (c) { var x = d.byClass[c]; return x ? "<tr><td>" + esc(RD.cls(c)) + "</td>" + x.steps.map(function (t) { return "<td>" + esc(t) + "</td>"; }).join("") + "<td><select data-d='" + esc(d.code) + "' data-c='" + c + "'>" + [1, 2, 3, 4, 5].map(function (n) { return "<option" + (n === x.expected ? " selected" : "") + ">" + n + "</option>"; }).join("") + "</select></td></tr>" : ""; }).join("") + "</table>" }; });
+      box.innerHTML = "<h4>FLN ladder and expected steps</h4><p class='x-muted'>Five observable steps per skill. 'Expected step' is what a child in that class should be able to do; below it counts as below grade level. " + esc(g.note) + "</p>" + RD.drill(["Skill", "Expected step by class"], rows) + "<div class='x-bar'><button class='x-btn' id='lds'>Save expected steps</button></div>";
+      RD.$("lds").onclick = function () { var items = [].slice.call(box.querySelectorAll("select[data-d]")).map(function (sel) { return { code: sel.getAttribute("data-d"), classCode: sel.getAttribute("data-c"), expected: Number(sel.value) }; }); RD.$("lds").disabled = true; api("rdFlnExpectSave", [{ items: items }]).then(function (r) { RD.toast("Saved " + r.saved + " expected step(s)"); spoken(); }).catch(function (e) { RD.$("lds").disabled = false; RD.toast(e.message, false); }); };
+    }).catch(function (e) { box.innerHTML = RD.na(e.message); });
   }
 
   var VIEWS = { home: home, attendance: attendance, marks: marks, syllabus: syllabus, fees: fees, teachers: teachers, spoken: spoken };

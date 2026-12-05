@@ -40,7 +40,7 @@ export function redesignSeed() {
     hw_timetable: [{ class: '6', weekday: 'Mon', subject: 'Maths', teacher_name: 'Padmini', is_activity: false }, { class: '7', weekday: 'Mon', subject: 'Science', teacher_name: 'Ramana Prasad', is_activity: false }, { class: '8', weekday: 'Mon', subject: 'Social', teacher_name: 'Venkatesh', is_activity: false }, { class: '3', weekday: 'Mon', subject: 'Spoken English', teacher_name: 'Anusha', is_activity: false }],
     teacher_aliases: [], sg_settings: [{ key: 'config', value: { yearStart: '2026-11-30', yearEnd: '2027-03-31', termEnds: ['2026-09-30', '2027-01-31'] } }],
     sg_competencies: ['FLN-READ', 'FLN-WRITE', 'FLN-SENT', 'FLN-NUM', 'FLN-ARITH'].map((code, i) => ({ id: 101 + i, code, area_code: 'FLN', name: ['Reading', 'Writing', 'Sentence formation', 'Number recognition', 'Arithmetic'][i] })),
-    sg_competency_grades: [101, 102, 103, 104, 105].flatMap((cid) => ['1', '2', '3', '4', '5'].map((cl) => ({ competency_id: cid, class_code: cl, l1: 'Cannot yet do this', l2: 'Needs help', l3: 'Does it independently at grade level', l4: 'Above grade level' }))),
+    sg_competency_grades: [101, 102, 103, 104, 105].flatMap((cid) => ['1', '2', '3', '4', '5'].map((cl) => ({ competency_id: cid, class_code: cl, l1: 'Step 1 description', l2: 'Step 2 description', l3: 'Step 3 description', l4: 'Step 4 description', l5: 'Step 5 description', expected_level: null }))),
     student_activity_types: [['DRAWING', 'Drawing', 'CREATIVE'], ['DANCE', 'Dance', 'CREATIVE'], ['MARTIAL', 'Martial arts / karate', 'SPORTS'], ['ATHLETICS', 'Athletics', 'SPORTS'], ['ASSEMBLY', 'Assembly participation', 'SCHOOL']].map(([code, label, strand], i) => ({ code, label, strand, sort_order: i + 1, active: true })) }
 }
 export const RD_UNIQUE = {

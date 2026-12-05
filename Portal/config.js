@@ -297,7 +297,7 @@ window.PORTAL_CONFIG = {
   SUPABASE_MI_FNS: [
     "miWhoAmI", "miGetSettings", "miSaveSettings", "miDashboard", "miMyVerifications", "miSubmitVerification",
     "miActions", "miActionHistory", "miSaveAction", "miSetActionStatus", "miListReports", "miSnapshots", "miRunWeek",
-    "rdHome", "rdAttendance", "rdMarks", "rdSyllabus", "rdFees", "rdSpokenFln", "rdTeachers", "rdExamMapGet", "rdExamMapConfirm", "rdMyWork"
+    "rdHome", "rdAttendance", "rdMarks", "rdSyllabus", "rdFees", "rdSpokenFln", "rdTeachers", "rdExamMapGet", "rdExamMapConfirm", "rdScopeGet", "rdScopeSave", "rdFlnLadder", "rdFlnExpectSave", "rdMyWork"
   ],
 
   /* Student Growth Passport (additive; deploy student-growth-api before use) */

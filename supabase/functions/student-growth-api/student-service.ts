@@ -19,9 +19,11 @@ export const FLN_CLASSES = ["1", "2", "3", "4", "5"];
 export const FLN_DOMAINS = [{ code: "FLN-READ", name: "Reading" }, { code: "FLN-WRITE", name: "Writing" }, { code: "FLN-SENT", name: "Sentence formation" }, { code: "FLN-NUM", name: "Number recognition" }, { code: "FLN-ARITH", name: "Arithmetic" }];
 export const SE_LEVELS = ["SILENT", "WORDS", "SENTENCES", "FLUENT"];
 export const SE_LABEL: Record<string, string> = { SILENT: "Silent", WORDS: "Words", SENTENCES: "Sentences", FLUENT: "Fluent" };
-export const FLN_LEVEL_LABEL: Record<string, string> = { L1: "Not yet", L2: "Learning", L3: "At grade level", L4: "Beyond grade level" };
+export const FLN_LEVEL_LABEL: Record<string, string> = { L1: "Step 1", L2: "Step 2", L3: "Step 3", L4: "Step 4", L5: "Step 5" }
+export const FLN_EXPECTED_DEFAULT: Record<string, number> = { "1": 2, "2": 3, "3": 4, "4": 5, "5": 5 }   // proposed; Management can change it per class and domain;
 const RESULT_OK = /^[\p{L}\p{N} .,'’\-/()]{1,40}$/u;
-const lvN = (l: string) => ["L1", "L2", "L3", "L4"].indexOf(l) + 1;
+const lvN = (l: string) => ["L1", "L2", "L3", "L4", "L5"].indexOf(l) + 1;
+const expectedFor = (g: any, cls: string) => Number(g?.expected_level) || FLN_EXPECTED_DEFAULT[cls] || 3;
 
 export function createStudentService(db: any, opts: { today?: () => string } = {}) {
   const today = opts.today || (() => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10));
@@ -114,7 +116,7 @@ export function createStudentService(db: any, opts: { today?: () => string } = {
       fetchAll("student_activities", "id,activity_code,event_name,activity_date,result,voided_at", (q) => q.eq("student_uuid", uuid).eq("academic_year", year)),
       fetchAll("se_checks", "id,check_month,level,supersedes_id", (q) => q.eq("student_uuid", uuid).eq("academic_year", year)),
       fetchAll("sg_competencies", "id,code,name", (q) => q.in("code", FLN_DOMAINS.map((d) => d.code))),
-      fetchAll("sg_competency_grades", "competency_id,class_code,l1,l2,l3,l4"),
+      fetchAll("sg_competency_grades", "competency_id,class_code,l1,l2,l3,l4,l5,expected_level"),
       fetchAll("sg_results", "id,competency_id,level,assessed_on,cycle_kind,supersedes_id", (q) => q.eq("student_uuid", uuid).eq("academic_year", year)),
       db.from("sg_remarks").select("teacher_remark,principal_remark,updated_by,updated_at").eq("academic_year", year).eq("student_uuid", uuid).maybeSingle(),
       db.from("student_report_releases").select("released_by,released_at").eq("academic_year", year).eq("student_uuid", uuid).maybeSingle(),
@@ -144,7 +146,7 @@ export function createStudentService(db: any, opts: { today?: () => string } = {
       const c = comps.find((x: any) => x.code === d.code), rs = c ? rEff.filter((r: any) => r.competency_id === c.id) : [];
       if (!rs.length) return { code: d.code, name: d.name, status: "NOT_ASSESSED" };
       const last = rs[rs.length - 1], first = rs[0], g: any = gradeBy.get(c!.id + "|" + st.classCode), lk = last.level.toLowerCase();
-      return { code: d.code, name: d.name, status: "ASSESSED", level: last.level, levelLabel: FLN_LEVEL_LABEL[last.level], description: g ? g[lk] : "", assessedOn: last.assessed_on, baseline: first.level, baselineOn: first.assessed_on, steps: lvN(last.level) - lvN(first.level), atGradeLevel: lvN(last.level) >= 3 };
+      return { code: d.code, name: d.name, status: "ASSESSED", level: last.level, levelLabel: FLN_LEVEL_LABEL[last.level], description: g ? g[lk] : "", assessedOn: last.assessed_on, baseline: first.level, baselineOn: first.assessed_on, steps: lvN(last.level) - lvN(first.level), expectedStep: expectedFor(g, st.classCode), atGradeLevel: lvN(last.level) >= expectedFor(g, st.classCode) };
     });
     const activities = acts.filter((a: any) => !a.voided_at).map((a: any) => ({ id: a.id, date: a.activity_date, activity: (types.get(a.activity_code) as any)?.label || a.activity_code, strand: (types.get(a.activity_code) as any)?.strand || "SCHOOL", event: a.event_name, result: a.result }))
       .sort((a: any, b: any) => b.date.localeCompare(a.date));
@@ -273,14 +275,14 @@ export function createStudentService(db: any, opts: { today?: () => string } = {
     const comps = await flnComps(), stu = await roster(cls, year);
     const res = await fetchAll("sg_results", "id,student_uuid,competency_id,level,assessed_on,cycle_kind,supersedes_id", (q) => q.eq("academic_year", year).eq("class_code", cls).in("competency_id", comps.map((c: any) => c.id)));
     const gone = new Set(res.map((r: any) => r.supersedes_id).filter(Boolean)), eff = res.filter((r: any) => !gone.has(r.id)).sort((a: any, b: any) => a.assessed_on.localeCompare(b.assessed_on) || a.id - b.id);
-    const grades = await fetchAll("sg_competency_grades", "competency_id,class_code,l1,l2,l3,l4", (q) => q.eq("class_code", cls)), t = today();
+    const grades = await fetchAll("sg_competency_grades", "competency_id,class_code,l1,l2,l3,l4,l5,expected_level", (q) => q.eq("class_code", cls)), t = today();
     const hasBaseline = eff.length > 0 && eff.some((r: any) => r.cycle_kind === "BASELINE");
     return { classCode: cls, today: t, mode: hasBaseline ? "MONTHLY" : "BASELINE",
-      domains: comps.map((c: any) => { const g: any = grades.find((x: any) => x.competency_id === c.id) || {}; return { code: c.code, name: c.name, levels: { L1: g.l1, L2: g.l2, L3: g.l3, L4: g.l4 } }; }).sort((a: any, b: any) => FLN_DOMAINS.findIndex((d) => d.code === a.code) - FLN_DOMAINS.findIndex((d) => d.code === b.code)),
+      domains: comps.map((c: any) => { const g: any = grades.find((x: any) => x.competency_id === c.id) || {}; return { code: c.code, name: c.name, expected: expectedFor(g, cls), levels: { L1: g.l1, L2: g.l2, L3: g.l3, L4: g.l4, L5: g.l5 } }; }).sort((a: any, b: any) => FLN_DOMAINS.findIndex((d) => d.code === a.code) - FLN_DOMAINS.findIndex((d) => d.code === b.code)),
       students: stu.map((s: any) => {
         const mine = eff.filter((r: any) => r.student_uuid === s.uuid), levels: Record<string, any> = {};
         for (const c of comps) { const rs = mine.filter((r: any) => r.competency_id === c.id); if (rs.length) { const l = rs[rs.length - 1]; levels[c.code] = { level: l.level, on: l.assessed_on }; } }
-        const below = ["FLN-READ", "FLN-ARITH"].some((k) => levels[k] && lvN(levels[k].level) < 3);
+        const below = ["FLN-READ", "FLN-ARITH"].some((k) => { const c = comps.find((x: any) => x.code === k), g = c && grades.find((x: any) => x.competency_id === c.id); return levels[k] && lvN(levels[k].level) < expectedFor(g, cls); });
         return { uuid: s.uuid, name: s.name, roll: s.roll, levels, belowLevel: below, assessed: mine.length > 0 };
       }) };
   };

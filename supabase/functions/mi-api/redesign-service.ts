@@ -7,7 +7,7 @@
 // returns "unavailable" for that section — it is never turned into "present" or "late".
 // =============================================================================
 import { normClass, teacherScopes, weekOf, istDate, istTime, mergeSettings, Scope } from "./mi-engine.ts";
-import { addDays, attendanceYearAudit, marksMonitoring, syllabusVsExams, feeFollowUp, staffEvidence, spokenEnglish, flnStatus, homeCards, unavailable, FLN_CLASSES, FLN_CODES, CLASSES } from "./redesign-engine.ts";
+import { addDays, attendanceYearAudit, marksMonitoring, syllabusVsExams, feeFollowUp, staffEvidence, spokenEnglish, flnStatus, homeCards, unavailable, FLN_CLASSES, FLN_CODES, FLN_EXPECTED_DEFAULT, CLASSES } from "./redesign-engine.ts";
 
 const S = (v: any) => (v == null ? "" : String(v)).trim();
 const isIso = (s: any) => /^\d{4}-\d{2}-\d{2}$/.test(S(s)) && !isNaN(Date.parse(S(s)));
@@ -113,7 +113,9 @@ export function createRedesignService(db: any, opts: { now?: () => Date; staffFe
     const raw = comps.length ? await fetchAll("sg_results", "id,student_uuid,competency_id,level,assessed_on,cycle_kind,supersedes_id", (q) => q.eq("academic_year", year).in("competency_id", comps.map((c: any) => c.id))) : [];
     const results = raw.map((r: any) => ({ ...r, competency_code: codeOf.get(r.competency_id) }));
     const scope: Record<string, string[]> = {}; for (const c of FLN_CLASSES) if (rost[c]?.length) scope[c] = rost[c];
-    const out = flnStatus(results, scope, t);
+    const gr = comps.length ? await fetchAll("sg_competency_grades", "competency_id,class_code,expected_level", (q) => q.in("competency_id", comps.map((c: any) => c.id))) : [];
+    const expected: Record<string, number> = {}; for (const g of gr) if (g.expected_level) expected[normClass(g.class_code) + "|" + codeOf.get(g.competency_id)] = Number(g.expected_level);
+    const out = flnStatus(results, scope, t, expected);
     // names for support lists are attached by the caller (Management only)
     return { ...out, ladderConfigured: comps.length > 0 };
   }
@@ -177,6 +179,65 @@ export function createRedesignService(db: any, opts: { now?: () => Date; staffFe
     const plan = await fetchAll("exam_plan", "exam_name"), names = [...new Set(plan.map((p: any) => S(p.exam_name)))].sort();
     const buckets = [...new Set((await fetchAll("exam_marks", "bucket")).map((m: any) => S(m.bucket)))].sort();
     return { map, unmapped: names.filter((n) => !map.some((m: any) => m.plan_exam_name === n)), marksBuckets: buckets };
+  };
+  // Exam syllabus scope: which lessons each exam covers (optional; the planned month is the fallback when no scope is set).
+  handlers.rdScopeGet = async ([p], who) => {
+    guard(who);
+    const plan = await fetchAll("exam_plan", "exam_name,exam_date,class,subject"), exams = [...new Set(plan.map((r: any) => S(r.exam_name)).filter(Boolean))].sort();
+    const examName = S(p?.examName), cls = p?.classCode ? normClass(p.classCode) : "";
+    const base: any = { exams, classes: CLASSES, examName: examName || null, classCode: cls || null, subjects: [] };
+    if (!examName || !cls) return base;
+    const rows = plan.filter((r: any) => S(r.exam_name) === examName && normClass(r.class) === cls);
+    const [lessons, scope] = await Promise.all([fetchAll("syllabus_lessons", "class,subject,name,sort_order,target_month,item_type"), fetchAll("exam_syllabus_scope", "exam_name,class_code,subject,last_lesson_sort", (q) => q.eq("exam_name", examName))]);
+    for (const subject of [...new Set(rows.map((r: any) => S(r.subject)))].sort()) {
+      const ls = lessons.filter((l: any) => normClass(l.class) === cls && S(l.subject) === subject && l.item_type !== "SpokenEnglish").sort((a: any, b: any) => a.sort_order - b.sort_order);
+      const sc = scope.find((x: any) => normClass(x.class_code) === cls && S(x.subject) === subject);
+      base.subjects.push({ subject, examDate: S(rows.find((r: any) => S(r.subject) === subject)?.exam_date) || null, lessons: ls.map((l: any) => ({ sort: l.sort_order, name: l.name, targetMonth: l.target_month || null })), lastLessonSort: sc ? Number(sc.last_lesson_sort) : null });
+    }
+    return base;
+  };
+  handlers.rdScopeSave = async ([p], who) => {
+    guard(who);
+    const examName = S(p?.examName).slice(0, 80), cls = normClass(p?.classCode), items: any[] = Array.isArray(p?.items) ? p.items : [];
+    if (!examName || !CLASSES.includes(cls)) throw new Error("Choose an exam and a class."); if (!items.length || items.length > 40) throw new Error("Nothing to save.");
+    const plan = (await fetchAll("exam_plan", "exam_name,class,subject")).filter((r: any) => S(r.exam_name) === examName && normClass(r.class) === cls);
+    const lessons = (await fetchAll("syllabus_lessons", "class,subject,sort_order,item_type")).filter((l: any) => normClass(l.class) === cls && l.item_type !== "SpokenEnglish");
+    const set: any[] = [], clear: string[] = [];
+    for (const it of items) {
+      const subject = S(it?.subject); if (!plan.some((r: any) => S(r.subject) === subject)) throw new Error(`${subject || "Subject"} is not part of ${examName} for Class ${cls}.`);
+      if (it.lastLessonSort === null || it.lastLessonSort === "" || it.lastLessonSort === undefined) { clear.push(subject); continue; }
+      const n = Number(it.lastLessonSort); if (!Number.isFinite(n) || !lessons.some((l: any) => S(l.subject) === subject && Number(l.sort_order) === n)) throw new Error(`Pick a lesson from the ${subject} syllabus.`);
+      set.push({ exam_name: examName, class_code: cls, subject, last_lesson_sort: n, set_by: S(who.name), set_at: new Date().toISOString() });
+    }
+    if (set.length) must(await db.from("exam_syllabus_scope").upsert(set, { onConflict: "exam_name,class_code,subject" }), "scope");
+    for (const subject of clear) must(await db.from("exam_syllabus_scope").delete().eq("exam_name", examName).eq("class_code", cls).eq("subject", subject), "scope");
+    const { error } = await db.rpc("audit", { p_module: "ManagementHome", p_user: S(who.name), p_action: "SET_EXAM_SCOPE", p_entity: "exam_syllabus_scope", p_entity_id: `${examName}|${cls}`, p_prev: null, p_new: { set: set.map((x) => `${x.subject}≤${x.last_lesson_sort}`), cleared: clear } });
+    if (error) throw new Error("Audit log failed: " + error.message);
+    return { set: set.length, cleared: clear.length };
+  };
+  // FLN ladder: the five steps per class and domain, and the expected (grade-level) step. Management can adjust the expected step.
+  handlers.rdFlnLadder = async (_a, who) => {
+    guard(who);
+    const comps = await fetchAll("sg_competencies", "id,code,name", (q) => q.in("code", FLN_CODES));
+    const gr = comps.length ? await fetchAll("sg_competency_grades", "competency_id,class_code,l1,l2,l3,l4,l5,expected_level", (q) => q.in("competency_id", comps.map((c: any) => c.id))) : [];
+    return { available: comps.length > 0, reason: comps.length ? "" : "The FLN ladder is not installed yet.", classes: FLN_CLASSES, defaults: FLN_EXPECTED_DEFAULT,
+      domains: FLN_CODES.map((code) => { const c = comps.find((x: any) => x.code === code); return c ? { code, name: c.name, byClass: Object.fromEntries(FLN_CLASSES.map((cl) => { const g = gr.find((x: any) => x.competency_id === c.id && normClass(x.class_code) === cl); return [cl, g ? { steps: [g.l1, g.l2, g.l3, g.l4, g.l5], expected: Number(g.expected_level) || FLN_EXPECTED_DEFAULT[cl] } : null]; })) } : null; }).filter(Boolean),
+      note: "Step wording and expected steps are the school's own proposal. They have not been checked against SCERT/NIPUN or textbook documents and need review by the class teachers." };
+  };
+  handlers.rdFlnExpectSave = async ([p], who) => {
+    guard(who);
+    const items: any[] = Array.isArray(p?.items) ? p.items : []; if (!items.length || items.length > 50) throw new Error("Nothing to save.");
+    const comps = await fetchAll("sg_competencies", "id,code", (q) => q.in("code", FLN_CODES)), idOf = new Map(comps.map((c: any) => [c.code, c.id]));
+    let n = 0;
+    for (const it of items) {
+      const cl = normClass(it?.classCode), code = S(it?.code), step = Number(it?.expected), cid = idOf.get(code);
+      if (!FLN_CLASSES.includes(cl) || !cid || !Number.isInteger(step) || step < 1 || step > 5) throw new Error("Invalid class, skill or step.");
+      const { data, error } = await db.from("sg_competency_grades").update({ expected_level: step }).eq("competency_id", cid).eq("class_code", cl).select("competency_id");
+      if (error) throw new Error("Save failed: " + error.message); if (!data || !data.length) throw new Error("No ladder row for Class " + cl + " " + code); n++;
+    }
+    const { error: ae } = await db.rpc("audit", { p_module: "ManagementHome", p_user: S(who.name), p_action: "SET_FLN_EXPECTED_STEP", p_entity: "sg_competency_grades", p_entity_id: String(n), p_prev: null, p_new: { items: items.map((i) => `${i.classCode}/${i.code}=${i.expected}`) } });
+    if (ae) throw new Error("Audit log failed: " + ae.message);
+    return { saved: n };
   };
   handlers.rdExamMapConfirm = async ([p], who) => {
     guard(who);
