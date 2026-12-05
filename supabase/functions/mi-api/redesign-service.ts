@@ -166,8 +166,8 @@ export function createRedesignService(db: any, opts: { now?: () => Date; staffFe
     const rows = new Map<string, any>(); const row = (n: string) => rows.get(n) || rows.set(n, { teacher: n, attendanceMissed: null, marksLate: null, marksTracked: 0, syllabusBehind: null, syllabusTracked: 0 }).get(n)!;
     if (att) for (const p of att.repeated) { row(p.person).attendanceMissed = p.count; }
     if (att) for (const c of att.byClass) if (c.incharge) { const r = row(c.incharge); r.attendanceYearMissed = (r.attendanceYearMissed || 0) + c.missing; }
-    if (marks?.available) for (const m of marks.rows) if (m.teacher) { const r = row(m.teacher); r.marksTracked++; if (m.late || m.incompleteAfterWeek) r.marksLate = (r.marksLate || 0) + 1; }
-    if (marks?.available) for (const x of marks.repeat) row(x.teacher).marksRepeat = `${x.lateBuckets.length} of ${x.ofBuckets} recent exams`;
+    if (marks?.available) for (const m of marks.rows || []) if (m.teacher) { const r = row(m.teacher); r.marksTracked++; if (m.late || m.incompleteAfterWeek) r.marksLate = (r.marksLate || 0) + 1; }
+    if (marks?.available) for (const x of marks.repeat || []) row(x.teacher).marksRepeat = `${x.lateBuckets.length} of ${x.ofBuckets} recent exams`;
     if (syl?.available) for (const s of syl.rows) if (s.teacher) { const r = row(s.teacher); r.syllabusTracked++; if (s.status === "BEHIND") r.syllabusBehind = (r.syllabusBehind || 0) + 1; }
     return { rows: [...rows.values()].sort((a, b) => a.teacher.localeCompare(b.teacher)), unmatchedTimetableNames: ppl.ts.unmatched };
   }
