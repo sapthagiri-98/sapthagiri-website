@@ -258,7 +258,7 @@
       var yes = !!(w && w.classCode);
       try { sessionStorage.setItem(k, yes ? "1" : "0:" + Date.now()); } catch (e) {}
       return yes;
-    }).catch(function () { return false; });
+    }).catch(function (e) { if (window.console) console.warn("[Fee Follow-up] in-charge check failed:", e && e.message); return false; });
   }
   function _fuInCharge(session) { try { return sessionStorage.getItem(_fuKey(session)) === "1"; } catch (e) { return false; } }
 
@@ -289,7 +289,7 @@
     return MENU.filter(function (m) {
       if (hideLegacy && !showLegacy && (m.id === "mi" || m.id === "weekverify" || m.id === "growth")) return false;
       if (m.explicit) return isMgmt || perms[m.perm] === true;   // visible only when the permission was explicitly granted
-      if (m.fu) return isMgmt || _fuInCharge(session);
+      if (m.fu) return isMgmt || (perms[m.perm] !== false && _fuInCharge(session));   // checkbox OFF hides it; ON still needs the in-charge assignment
       // Hide Users page in mobile admin view
       if (isMob && isMgmt && m.id === "usermgmt") return false;
 
