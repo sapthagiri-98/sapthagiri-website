@@ -169,7 +169,7 @@ describe('administration', () => {
   it('overview shows compact summary cards and one row per class, with no wide table', async () => {
     await boot(admin)
     const t = document.body.textContent!
-    for (const x of ['Need a call', 'Payment requirement met', 'Follow-ups due today', 'Overdue promised payments', 'Sent to administration', 'Awaiting verification', 'Padmaja', 'No in-charge assigned', 'Class 10']) expect(t).toContain(x)
+    for (const x of ['Need a call', 'Payment requirement met', 'Follow-ups due today', 'Overdue promised payments', 'Sent to administration', 'Awaiting verification', 'Total students', 'Follow-up scheduled', 'On hold / no action', 'Padmaja', 'No in-charge assigned', 'Class 10']) expect(t).toContain(x)
     expect(document.querySelector('table')).toBeNull()
   })
   it('overview numbers are tallied the same way as class detail, and due/overdue load automatically', async () => {
@@ -177,7 +177,26 @@ describe('administration', () => {
     const cards = Array.from(document.querySelectorAll('.fu-stat')).map((c) => c.textContent)
     expect(cards.find((c) => c!.includes('Overdue promised payments'))).toMatch(/^2/)       // Dinesh, Esha
     expect(cards.find((c) => c!.includes('Need a call'))).toMatch(/^5/)    // 4 in Nursery + 1 in Class 7
-    expect(document.querySelector('[data-open="Nursery"]')!.textContent).toContain('4 to call')
+    expect(document.querySelector('[data-open="Nursery"]')!.textContent).toContain('4 need a call')
+  })
+  it('overview groups are a true partition: the six groups add up to Total students, in the school total and in every class row', async () => {
+    await boot(admin); await settle()
+    const n = (label: string) => Number(Array.from(document.querySelectorAll('.fu-stat')).find((c) => c.textContent!.includes(label))!.querySelector('b')!.textContent)
+    const groups = ['Need a call', 'Follow-up scheduled', 'Payment requirement met', 'On hold / no action', 'Sent to administration', 'Awaiting verification']
+    expect(n('Total students')).toBeGreaterThan(0)
+    expect(groups.reduce((a, g) => a + n(g), 0)).toBe(n('Total students'))
+    for (const row of Array.from(document.querySelectorAll('.fu-crow'))) {
+      const total = Number(/(\d+) students/.exec(row.textContent!)![1])
+      const parts = Array.from(row.querySelectorAll('.fu-mini i')).reduce((a, i) => a + Number(/^(\d+)/.exec(i.textContent!)![1]), 0)
+      expect(parts).toBe(total)
+    }
+  })
+  it('overview uses ONE server call, and its totals equal the sum of Class detail totals', async () => {
+    await boot(admin); await settle()
+    const sumAll = Number(Array.from(document.querySelectorAll('.fu-stat')).find((c) => c.textContent!.includes('Total students'))!.querySelector('b')!.textContent)
+    let detail = 0
+    for (const c of ['Nursery', 'LKG', 'UKG', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']) detail += (await svc.handlers.fuAdminClass([c], admin)).students.length
+    expect(sumAll).toBe(detail)
   })
   it('refused + "also send to administration" counts as sent to administration, with the override note shown for call overrides', async () => {
     await boot(teacher); await chip('all'); (cardOf('Bala').querySelector('[data-a="log"]') as HTMLElement).click(); await tick()

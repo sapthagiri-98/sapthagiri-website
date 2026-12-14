@@ -223,7 +223,7 @@
   }
 
   // ---------------- admin ----------------
-  var ADMIN_TAB = "overview", ADMIN_CLASS = "Nursery", DUE = null;
+  var ADMIN_TAB = "overview", ADMIN_CLASS = "Nursery";
   var CLASSES = ["Nursery", "LKG", "UKG", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
   function adminShell(inner) {
     var tabs = [["overview", "Overview"], ["class", "Class detail"], ["policy", "Policy & calendar"], ["activity", "Activity & audit"]];
@@ -235,36 +235,31 @@
   async function loadAdmin() {
     STATE.admin = true;
     if (ADMIN_TAB === "overview") {
-      var o = await P.api("fuAdminOverview", []);   // class list + in-charge names only; every number below is tallied with bucketOf so it matches Class detail
-      var D = DUE, sum = function (k) { return D ? CLASSES.reduce(function (a, c) { return a + ((D.per[c] || {})[k] || 0); }, 0) : "–"; };
-      adminShell(cardsHtml([[sum("call"), "Need a call", D && sum("call") ? "hot" : ""], [sum("done"), "Payment requirement met", "ok"], [D ? D.dueToday : "–", "Follow-ups due today"], [D ? D.overdue : "–", "Overdue promised payments", D && D.overdue ? "hot" : ""], [sum("referred"), "Sent to administration"], [sum("verify"), "Awaiting verification", D && sum("verify") ? "warn" : ""]]) +
-        "<div class='fu-bar'><button class='fu-btn' id='fuDue'>Refresh</button><span class='fu-muted' id='fuDueMsg'>" + (D ? "Updated " + D.at : "Loading every class…") + "</span></div>" +
+      var o = await P.api("fuAdminOverview", []);   // one call: compact per-student rows for every class, tallied below with bucketOf so it matches Class detail
+      STATE.admin = true;
+      var t0 = today(), per = {}, due = 0, over = 0;
+      o.forEach(function (c) {
+        var rows = annotate(c.rows || []); per[c.code] = tally(rows);
+        rows.forEach(function (r) { if (r._b.key === "call" && r._b.dueOn === t0) due++; if (r._b.missed && r._b.dueOn < t0) over++; });
+      });
+      var D = { per: per, dueToday: due, overdue: over, at: new Date().toTimeString().slice(0, 5) };
+      var sum = function (k) { return CLASSES.reduce(function (a, c) { return a + ((per[c] || {})[k] || 0); }, 0); };
+      // Every active student is in exactly ONE of these six groups, so they add up to Total students (here and in every class row).
+      var GROUPS = [["call", "Need a call", sum("call") ? "hot" : ""], ["wait", "Follow-up scheduled", ""], ["done", "Payment requirement met", "ok"], ["hold", "On hold / no action", ""], ["referred", "Sent to administration", ""], ["verify", "Awaiting verification", sum("verify") ? "warn" : ""]];
+      adminShell(cardsHtml([[sum("all"), "Total students", "tot"]].concat(GROUPS.map(function (g) { return [sum(g[0]), g[1], g[2]]; }))) +
+        cardsHtml([[D.dueToday, "Follow-ups due today"], [D.overdue, "Overdue promised payments", D.overdue ? "hot" : ""]]) +
+        "<div class='fu-bar'><button class='fu-btn' id='fuDue'>Refresh</button><span class='fu-muted'>Updated " + D.at + " · the six groups add up to Total students</span></div>" +
         "<div class='fu-cls'>" + o.map(function (c) {
-          var t = D && D.per[c.code];
-          return "<button class='fu-crow' data-open='" + esc(c.code) + "'><span class='fu-rl'><span class='fu-name'>" + esc(c.label) + "</span><span class='fu-sub'>" + (c.incharge ? esc(c.incharge) : "<span class='bad'>No in-charge assigned</span>") + " · " + c.total + " students</span></span>" +
-            (t ? "<span class='fu-mini'>" + (t.call ? "<i class='t-call'>" + t.call + " to call</i>" : "") + (t.verify ? "<i class='t-ver'>" + t.verify + " check</i>" : "") + (t.referred ? "<i class='t-ref'>" + t.referred + " sent</i>" : "") + "<i class='t-met'>" + t.done + " met</i></span>" : "") + "</button>"; }).join("") + "</div>");
+          var t = per[c.code];
+          return "<button class='fu-crow' data-open='" + esc(c.code) + "'><span class='fu-rl'><span class='fu-name'>" + esc(c.label) + "</span><span class='fu-sub'>" + (c.incharge ? esc(c.incharge) : "<span class='bad'>No in-charge assigned</span>") + " · " + t.all + " students</span></span>" +
+            "<span class='fu-mini'>" + GROUPS.filter(function (g) { return t[g[0]]; }).map(function (g) { return "<i class='t-" + g[0] + "'>" + t[g[0]] + " " + g[1].toLowerCase() + "</i>"; }).join("") + "</span></button>"; }).join("") + "</div>");
       $("fuTab").addEventListener("click", function (e) {
         var b = e.target.closest && e.target.closest("[data-open]"); if (b) { ADMIN_CLASS = b.getAttribute("data-open"); ADMIN_TAB = "class"; STATE.filter = "call"; loadAdmin().catch(function (er) { toast(er.message, false); }); }
-        if (e.target.id === "fuDue") { DUE = null; loadAdmin(); }
+        if (e.target.id === "fuDue") { loadAdmin().catch(function (er) { toast(er.message, false); }); }
       });
-      if (!D) checkDue();
     } else if (ADMIN_TAB === "class") { await loadAdminClass(); }
     else if (ADMIN_TAB === "policy") { await loadPolicy(); }
     else { await loadActivity(); }
-  }
-  // Loads each class (3 at a time) and tallies it with bucketOf, so overview numbers equal Class detail numbers.
-  async function checkDue() {
-    var t = today(), per = {}, due = 0, over = 0, failed = 0, i = 0, my = {};
-    var worker = async function () {
-      while (i < CLASSES.length) {
-        var c = CLASSES[i++];
-        try { var d = await P.api("fuAdminClass", [c]); var rows = annotate(d.students); STATE.admin = true; per[c] = tally(rows); rows.forEach(function (r) { if (r._b.key === "call" && r._b.dueOn === t) due++; if (r._b.missed && r._b.dueOn < t) over++; }); } catch (e) { failed++; }
-      }
-    };
-    await Promise.all([worker(), worker(), worker()]);
-    if (ADMIN_TAB !== "overview") return;
-    DUE = { per: per, dueToday: due, overdue: over, at: new Date().toTimeString().slice(0, 5) + (failed ? " (" + failed + " classes failed)" : "") };
-    await loadAdmin();
   }
   async function loadAdminClass() {
     var d = await P.api("fuAdminClass", [ADMIN_CLASS]);

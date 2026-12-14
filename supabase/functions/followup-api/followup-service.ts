@@ -37,7 +37,8 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
   const requireAdmin = (who: any) => { if (!isAdmin(who)) throw new Error("Management only."); };
 
   async function chunked<T>(ids: any[], size: number, fn: (part: any[]) => Promise<T[]>): Promise<T[]> {
-    const out: T[] = []; for (let i = 0; i < ids.length; i += size) out.push(...(await fn(ids.slice(i, i + size)))); return out;
+    const parts: any[][] = []; for (let i = 0; i < ids.length; i += size) parts.push(ids.slice(i, i + size));
+    return (await Promise.all(parts.map(fn))).flat();   // chunks run in parallel; order is preserved
   }
   async function currentYear(): Promise<string> {
     const r = await db.from("fee_settings").select("value").eq("key", "CurrentYear").maybeSingle();
@@ -71,18 +72,20 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
     const studs = await chunked<any>(uuids, 150, async (p) => must(await db.from("students").select("student_uuid,student_id,name,father_name,phone1,is_active").in("student_uuid", p), "Students") || []);
     return studs.filter((s) => s.is_active !== false).sort((a, b) => S(a.name).localeCompare(S(b.name)));
   }
-  async function evaluateClass(classCode: string, internal: boolean) {
-    const year = await currentYear(), policy = await loadPolicy(), t = today();
+  async function evaluateClass(classCode: string, internal: boolean, shared?: { year: string; policy: Policy }) {
+    const [year, policy] = shared ? [shared.year, shared.policy] : await Promise.all([currentYear(), loadPolicy()]), t = today();
     const studs = await roster(classCode, year);
     const sids = studs.map((s: any) => S(s.student_id)).filter(Boolean), uuids = studs.map((s: any) => S(s.student_uuid));
-    const charges = await chunked<any>(sids, 150, async (p) => must(await db.from("fee_charges").select("student_id,academic_year,fee_type_code,amount").in("student_id", p), "Charges") || []);
-    const pays = await chunked<any>(sids, 150, async (p) => must(await db.from("fee_payments").select("id,student_id,receipt_year,pay_date,amount,void").in("student_id", p), "Payments") || []);
+    const [charges, pays, contacts, holds, overrides, restr] = await Promise.all([
+      chunked<any>(sids, 150, async (p) => must(await db.from("fee_charges").select("student_id,academic_year,fee_type_code,amount").in("student_id", p), "Charges") || []),
+      chunked<any>(sids, 150, async (p) => must(await db.from("fee_payments").select("id,student_id,receipt_year,pay_date,amount,void").in("student_id", p), "Payments") || []),
+      chunked<any>(uuids, 150, async (p) => must(await db.from("fu_contacts").select("*").in("student_uuid", p).order("created_at", { ascending: false }), "Contacts") || []),
+      chunked<any>(uuids, 150, async (p) => must(await db.from("fu_holds").select("*").in("student_uuid", p).eq("active", true), "Holds") || []),
+      chunked<any>(uuids, 150, async (p) => must(await db.from("fu_overrides").select("*").in("student_uuid", p).eq("active", true), "Overrides") || []),
+      chunked<any>(uuids, 150, async (p) => must(await db.from("fu_restrictions").select("*").in("student_uuid", p).in("status", ["proposed", "authorised"]).order("proposed_at", { ascending: false }), "Restrictions") || []),
+    ]);
     const payIds = pays.filter((p: any) => !p.void).map((p: any) => p.id);
     const allocs = await chunked<any>(payIds, 150, async (p) => must(await db.from("fee_payment_allocations").select("payment_id,academic_year,fee_type_code,amount").in("payment_id", p), "Allocations") || []);
-    const contacts = await chunked<any>(uuids, 150, async (p) => must(await db.from("fu_contacts").select("*").in("student_uuid", p).order("created_at", { ascending: false }), "Contacts") || []);
-    const holds = await chunked<any>(uuids, 150, async (p) => must(await db.from("fu_holds").select("*").in("student_uuid", p).eq("active", true), "Holds") || []);
-    const overrides = await chunked<any>(uuids, 150, async (p) => must(await db.from("fu_overrides").select("*").in("student_uuid", p).eq("active", true), "Overrides") || []);
-    const restr = await chunked<any>(uuids, 150, async (p) => must(await db.from("fu_restrictions").select("*").in("student_uuid", p).in("status", ["proposed", "authorised"]).order("proposed_at", { ascending: false }), "Restrictions") || []);
 
     const by = <T>(rows: any[], key: string) => { const m: Record<string, any[]> = {}; for (const r of rows) (m[S(r[key])] ??= []).push(r); return m; };
     const cBy = by(charges, "student_id"), pBy = by(pays, "student_id"), kBy = by(contacts, "student_uuid"),
@@ -233,12 +236,27 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       const inc = must(await db.from("class_incharge").select("user_name").eq("class_code", classCode).eq("active", true).maybeSingle(), "In-charge");
       return { classLabel: classLabel(classCode), incharge: inc?.user_name || null, summary: summarize(rows), students: rows };
     },
+    /** One call for the whole school. Year + policy are read once, classes are evaluated 4 at a time, and each class returns a
+     *  compact row per student (no names / phones / amounts) holding only the fields the browser's bucketOf() needs, so the
+     *  Overview is tallied with exactly the same rules as Class detail and every class adds up to its total. */
     async fuAdminOverview(_a, who) {
       requireAdmin(who);
-      const out: any[] = [];
-      for (const c of STANDARD_CLASSES) { const rows = await evaluateClass(c, false); out.push({ code: c, label: classLabel(c), ...summarize(rows) }); }
-      const asg = must(await db.from("class_incharge").select("class_code,user_name").eq("active", true), "In-charge") || [];
-      return out.map((o) => ({ ...o, incharge: asg.find((x: any) => x.class_code === o.code)?.user_name || null }));
+      const [year, policy] = await Promise.all([currentYear(), loadPolicy()]);
+      const shared = { year, policy };
+      const done: any[] = new Array(STANDARD_CLASSES.length);
+      let next = 0;
+      const worker = async () => {
+        while (next < STANDARD_CLASSES.length) {
+          const i = next++, c = STANDARD_CLASSES[i];
+          const rows = await evaluateClass(c, false, shared);
+          done[i] = { code: c, label: classLabel(c), ...summarize(rows), rows: rows.map((r: any) => ({
+            requirement: r.requirement, action: r.action, reason: S(r.reason).slice(0, 40), referred: r.referred, holdUntil: r.holdUntil,
+            lastContactOn: r.lastContactOn, lastContactOutcome: r.lastContactOutcome, promisedOn: r.promisedOn })) };
+        }
+      };
+      const [asg] = await Promise.all([db.from("class_incharge").select("class_code,user_name").eq("active", true), Promise.all([worker(), worker(), worker(), worker()])]);
+      const inc = must(asg, "In-charge") || [];
+      return done.map((o) => ({ ...o, incharge: inc.find((x: any) => x.class_code === o.code)?.user_name || null }));
     },
     async fuGetPolicy(_a, who) { requireAdmin(who); return await loadPolicy(); },
     async fuSavePolicy(a, who) {
