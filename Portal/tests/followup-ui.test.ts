@@ -50,6 +50,7 @@ async function boot(who: any) {
   document.body.innerHTML = '<nav id="nav"></nav><div id="fuRoot"></div>'
   w.Portal = { esc: (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]), bootPage() {},
     api: async (fn: string, args: any[]) => JSON.parse(JSON.stringify(await (svc.handlers as any)[fn](args || [], who))) }
+  new Function('window', 'document', fs.readFileSync(path.join(root, 'followup-presentation.js'), 'utf8'))(w, document)
   new Function('window', 'document', fs.readFileSync(path.join(root, 'class-followup.js'), 'utf8'))(w, document)
   await settle()
 }
@@ -61,42 +62,44 @@ const cardOf = (name: string) => Array.from(document.querySelectorAll('.fu-card'
 beforeEach(() => { document.body.innerHTML = ''; document.querySelectorAll('.fu-sheet,.fu-dlg').forEach((e) => e.remove()) })
 
 describe('teacher dashboard', () => {
-  it('shows the simple heading, summary tiles and the five compact categories with counts', async () => {
+  it('shows the heading and three group tiles (Call needed / Waiting / Resolved) that add up to the class total', async () => {
     await boot(teacher)
     const text = document.body.textContent!
     expect(text).toContain('My Class – Fee Follow-up')
-    for (const t of ['Total students', 'Need a call', 'Payment completed', 'Follow-up scheduled']) expect(text).toContain(t)
-    const labels = Array.from(document.querySelectorAll('.fu-chip')).map((c) => c.textContent)
-    expect(labels).toEqual(['Call Today4', 'Waiting3', 'Completed2', 'On Hold2', 'All Students11'])
+    expect(Array.from(document.querySelectorAll('.fu-tile span')).map((c) => c.textContent)).toEqual(['Call needed', 'Waiting / On hold', 'Resolved / Admin review'])
+    const n = (i: number) => Number(document.querySelectorAll('.fu-tile b')[i].textContent)
+    expect([n(0), n(1), n(2)]).toEqual([4, 3, 4]); expect(n(0) + n(1) + n(2)).toBe(11)
+    expect(document.querySelector('.fu-allrow')!.textContent).toContain('All students (11)')
   })
-  it('puts every scenario in the right category', async () => {
+  it('puts every scenario in the right group', async () => {
     await boot(teacher)
     await chip('call'); expect(names().sort()).toEqual(['Bala', 'Dinesh', 'Esha', 'Farid'])   // not met, missed promise, partial payment + missed promise, no answer (retry due)
-    await chip('wait'); expect(names().sort()).toEqual(['Chitra', 'Gita', 'Hari'])           // promised for a future date, no answer today, sent to administration
-    await chip('done'); expect(names().sort()).toEqual(['Anu', 'Kiran'])                      // paid; promised-then-paid recalculated from payments
-    await chip('hold'); expect(names().sort()).toEqual(['Indu', 'Jay'])                       // payment needs checking; admin hold
+    await chip('wait'); expect(names().sort()).toEqual(['Chitra', 'Gita', 'Jay'])            // future promise, no answer today, admin hold
+    await chip('done'); expect(names().sort()).toEqual(['Anu', 'Hari', 'Indu', 'Kiran'])      // paid; sent to administration; awaiting verification; promised-then-paid (from the ledger)
     await chip('all'); expect(names().length).toBe(11); expect(names()).not.toContain('Other7')
   })
-  it('missed promise (incl. partial payment) says payment not received; future promise says check on date', async () => {
+  it('each card explains WHY in plain words from the recorded facts, with the real date', async () => {
     await boot(teacher); await chip('call')
-    expect(cardOf('Dinesh').textContent).toContain('Payment not received. Please call the parent again.')
-    expect(cardOf('Esha').textContent).toContain('Payment not received. Please call the parent again.')
-    expect(cardOf('Farid').textContent).toContain('did not answer')
+    expect(cardOf('Dinesh').textContent).toContain('Payment promised for 20 Nov was not received. Please call the parent again.'); expect(cardOf('Dinesh').querySelector('.fu-od')!.textContent).toBe('OVERDUE')
+    expect(cardOf('Esha').textContent).toContain('was not received'); expect(cardOf('Esha').querySelector('.fu-od')).toBeTruthy()
+    expect(cardOf('Farid').textContent).toContain('did not answer on 20 Nov'); expect(cardOf('Farid').querySelector('.fu-od')).toBeNull()
+    expect(cardOf('Bala').textContent).toContain('Payment is pending. Last contacted on 1 Oct.'); expect(cardOf('Bala').textContent).toContain('Call now')
     await chip('wait')
-    expect(cardOf('Chitra').textContent).toContain('Check payment on 5 Dec'); expect(cardOf('Chitra').textContent).toContain('Payment promised')
-    expect(cardOf('Gita').textContent).toContain('Call on 27 Nov')
-    expect(cardOf('Hari').textContent).toContain('Sent to administration')
-    await chip('hold')
-    expect(cardOf('Indu').textContent).toContain('Check payment'); expect(cardOf('Indu').querySelector('[data-a="log"]')).toBeNull()
-    expect(cardOf('Jay').textContent).toContain('Review after 10 Dec')
+    expect(cardOf('Chitra').textContent).toContain('promised on 24 Nov to pay on 5 Dec'); expect(cardOf('Chitra').textContent).toContain('No call is needed until then'); expect(cardOf('Chitra').textContent).toContain('Next follow-up: 5 Dec')
+    expect(cardOf('Gita').textContent).toContain('next call is planned for 27 Nov')
+    expect(cardOf('Jay').textContent).toContain('on hold until 10 Dec')
+    await chip('done')
+    expect(cardOf('Hari').textContent).toContain('Sent to administration'); expect(cardOf('Hari').textContent).toContain('20 Nov')
+    expect(cardOf('Indu').textContent).toContain('Awaiting verification'); expect(cardOf('Indu').querySelector('[data-a="log"]')).toBeNull()
+    expect(cardOf('Anu').textContent).toContain('Requirement met')
   })
-  it('cards are compact: no money, no phone numbers, no technical wording', async () => {
+  it('cards are compact: no money, no phone numbers, no rule codes', async () => {
     await boot(teacher); await chip('all')
     const html = document.body.innerHTML
     expect(html).not.toContain(PHONE)
-    expect(html).not.toMatch(/₹|91357|91,357|outstanding|billed|allocation|Minimum not met|Verification needed|Dad \d/i)
+    expect(html).not.toMatch(/₹|91357|91,357|outstanding|billed|allocation|Minimum not met|RECENTLY_CONTACTED|ADMIN_OVERRIDE|NOT_MET|Dad \d/i)
     expect(document.body.textContent).toContain("school's official phone")
-    expect(cardOf('Bala').textContent).toContain('ID S2 | Nursery'); expect(cardOf('Bala').textContent).toContain('Next action: Call parent')
+    expect(cardOf('Bala').textContent).toContain('ID S2 | Nursery')
   })
   it('search filters by name or ID', async () => {
     await boot(teacher); await chip('all')
@@ -120,9 +123,11 @@ describe('logging a follow-up', () => {
   const open = async (name: string) => { await chip('all'); (cardOf(name).querySelector('[data-a="log"]') as HTMLElement).click(); await tick() }
   const pick = (v: string) => { const r = document.querySelector(`input[name=oc][value=${v}]`) as HTMLInputElement; r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })) }
   const save = async () => { click('.fu-dlg [data-ok]'); await settle() }
-  it('offers exactly the five simple options and only shows a date when needed', async () => {
+  it('shows three simple choices, groups the five existing outcomes under them, and only shows a date when needed', async () => {
     await boot(teacher); await open('Bala')
-    expect(Array.from(document.querySelectorAll('.fu-opt')).map((o) => o.textContent)).toEqual(['Spoke to parent', 'Payment promised', 'No answer', 'Parent refused', 'Refer to administration'])
+    expect(Array.from(document.querySelectorAll('.fu-segb b')).map((o) => o.textContent)).toEqual(['Call needed', 'Waiting / On hold', 'Requirement met'])
+    const vals = Array.from(document.querySelectorAll('input[name=oc]')).map((i) => (i as HTMLInputElement).value)
+    expect(vals).toEqual(['NO_ANSWER', 'REFUSED', 'REFERRED', 'PROMISED', 'REACHED', 'MET'])      // the five existing outcomes + the note-only "Requirement met"
     expect((document.getElementById('lgDate') as HTMLElement).hidden).toBe(true)
     pick('PROMISED'); expect((document.getElementById('lgDate') as HTMLElement).hidden).toBe(false)
     pick('NO_ANSWER'); expect((document.getElementById('lgDate') as HTMLElement).hidden).toBe(true)
@@ -137,15 +142,15 @@ describe('logging a follow-up', () => {
     const row = T.tables.fu_contacts[T.tables.fu_contacts.length - 1]
     expect(row).toMatchObject({ student_uuid: 'u2', outcome: 'PROMISED', promised_on: '2026-12-05', remark: 'Will pay on salary day', created_by: 'Padmaja', contacted_on: TODAY })
     expect(T.tables.fu_contacts.find((c: any) => c.response === 'Old record')).toBeTruthy()
-    await chip('wait'); expect(names()).toContain('Bala'); expect(cardOf('Bala').textContent).toContain('Check payment on 5 Dec')
+    await chip('wait'); expect(names()).toContain('Bala'); expect(cardOf('Bala').textContent).toContain('promised'); expect(cardOf('Bala').textContent).toContain('5 Dec')
   })
-  it('no answer: saves with no date and moves to Waiting; refer: sets referred', async () => {
+  it('no answer: saves with no date and moves to Waiting; refer: sets referred (Resolved / Admin review)', async () => {
     await boot(teacher); await open('Bala'); pick('NO_ANSWER'); await save()
     expect(T.tables.fu_contacts.slice(-1)[0]).toMatchObject({ outcome: 'NO_ANSWER', promised_on: null })
-    await chip('wait'); expect(cardOf('Bala').textContent).toContain('Call on 27 Nov')
+    await chip('wait'); expect(cardOf('Bala').textContent).toContain('27 Nov')
     await open('Bala'); pick('REFERRED'); await save()
     expect(T.tables.fu_contacts.slice(-1)[0]).toMatchObject({ outcome: 'REFERRED', referred: true })
-    await chip('wait'); expect(cardOf('Bala').textContent).toContain('Sent to administration')
+    await chip('done'); expect(cardOf('Bala').textContent).toContain('Sent to administration')
   })
   it('asks the teacher to choose an outcome and a promised date in the past is refused', async () => {
     await boot(teacher); const before = T.tables.fu_contacts.length; await open('Bala'); await save()
@@ -166,63 +171,72 @@ describe('logging a follow-up', () => {
 })
 
 describe('administration', () => {
-  it('overview shows compact summary cards and one table row per class', async () => {
+  it('overview shows the four summary cards and one table row per class with the three groups', async () => {
     await boot(admin)
     const t = document.body.textContent!
-    for (const x of ['Need a call', 'Payment requirement met', 'Follow-ups due today', 'Overdue promised payments', 'Sent to administration', 'Awaiting verification', 'Total students', 'Follow-up scheduled', 'On hold / no action', 'Padmaja', 'No in-charge assigned', 'Class 10']) expect(t).toContain(x)
+    for (const x of ['Total students', 'Call needed', 'Waiting / On hold', 'Resolved / Admin review', 'Padmaja', 'No in-charge assigned', 'Class 10', 'School total']) expect(t).toContain(x)
+    expect(Array.from(document.querySelectorAll('.fu-tbl thead th')).map((h) => h.textContent)).toEqual(['Class', 'In-charge', 'Students', 'Call needed', 'Waiting / On hold', 'Resolved / Admin review'])
     expect(document.querySelectorAll('.fu-tbl tbody tr').length).toBe(13)
   })
-  it('overview numbers are tallied the same way as class detail, and due/overdue load automatically', async () => {
-    await boot(admin); await new Promise((r) => setTimeout(r, 800)); await settle()
-    const cards = Array.from(document.querySelectorAll('.fu-stat')).map((c) => c.textContent)
-    expect(cards.find((c) => c!.includes('Overdue promised payments'))).toMatch(/^2/)       // Dinesh, Esha
-    expect(cards.find((c) => c!.includes('Need a call'))).toMatch(/^5/)    // 4 in Nursery + 1 in Class 7
-    expect(Number(document.querySelector('[data-open="Nursery"]')!.querySelectorAll('td')[3].textContent)).toBe(4)
+    it('overview numbers use the same grouping as class detail, with overdue shown inside Call needed', async () => {
+    await boot(admin)
+    const sc = (g: string) => Number(document.querySelector(`.fu-sc.g-${g} b`)!.textContent)
+    expect([sc('call'), sc('wait'), sc('done')]).toEqual([5, 3, 4 + 0 * 1])      // Nursery 4/3/4 + Class 7 (1 call)
+    expect(document.querySelector('.fu-sc.g-call')!.textContent).toContain('2 OVERDUE')     // Dinesh, Esha
+    expect(document.querySelector('.fu-sc.g-done')!.textContent).toContain('1 sent to administration'); expect(document.querySelector('.fu-sc.g-done')!.textContent).toContain('1 awaiting verification')
+    expect(document.querySelector('[data-open="Nursery"][data-g="call"]')!.textContent).toBe('4')
   })
-  it('overview groups are a true partition: the six groups add up to Total students, in the school total and in every class row', async () => {
-    await boot(admin); await settle()
-    const n = (label: string) => Number(Array.from(document.querySelectorAll('.fu-stat')).find((c) => c.textContent!.includes(label))!.querySelector('b')!.textContent)
-    const groups = ['Need a call', 'Follow-up scheduled', 'Payment requirement met', 'On hold / no action', 'Sent to administration', 'Awaiting verification']
-    expect(n('Total students')).toBeGreaterThan(0)
-    expect(groups.reduce((a, g) => a + n(g), 0)).toBe(n('Total students'))
-    for (const row of Array.from(document.querySelectorAll('.fu-trow'))) {
-      const c = Array.from(row.querySelectorAll('td')).map((x) => Number(x.textContent!.replace('–', '0')))
-      expect(c.slice(3).reduce((x, y) => x + y, 0)).toBe(c[2])
+  it('overview groups are a true partition: Call + Waiting + Resolved = Students, in every class row and in the school total', async () => {
+    await boot(admin)
+    for (const tr of Array.from(document.querySelectorAll('.fu-trow'))) {
+      const td = Array.from(tr.querySelectorAll('td')); const num = (i: number) => Number((td[i].querySelector('.fu-num') || td[i].querySelector('b'))!.textContent)
+      expect(num(3) + num(4) + num(5)).toBe(num(2))
     }
-    const f = Array.from(document.querySelectorAll('.fu-tbl tfoot td')).map((x) => Number(x.textContent))
-    expect(f.slice(2).reduce((x, y) => x + y, 0)).toBe(f[1])
+    const f = Array.from(document.querySelectorAll('.fu-tbl tfoot td')).map((x) => Number(((x.querySelector('.fu-num') || x).textContent || '').replace(/\D.*$/, '')))   // [label, total, call, wait, done]
+    expect(f[2] + f[3] + f[4]).toBe(f[1]); expect(f[1]).toBe(Number(document.querySelector('.fu-sc.tot b')!.textContent))
+    expect(document.body.textContent).toContain('✓')
   })
-  it('overview uses ONE server call, and its totals equal the sum of Class detail totals', async () => {
-    await boot(admin); await settle()
-    const sumAll = Number(Array.from(document.querySelectorAll('.fu-stat')).find((c) => c.textContent!.includes('Total students'))!.querySelector('b')!.textContent)
+  it('overview uses ONE server call, and its total equals the sum of Class detail totals', async () => {
+    await boot(admin)
+    const sumAll = Number(document.querySelector('.fu-sc.tot b')!.textContent)
     let detail = 0
     for (const c of ['Nursery', 'LKG', 'UKG', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']) detail += (await svc.handlers.fuAdminClass([c], admin)).students.length
     expect(sumAll).toBe(detail)
   })
-  it('refused + "also send to administration" counts as sent to administration, with the override note shown for call overrides', async () => {
+  it('every number is clickable and opens the matching student list; school-wide numbers open every class', async () => {
+    await boot(admin); click('[data-open="Nursery"][data-g="wait"]'); await settle()
+    expect(document.querySelector('.fu-tile.g-wait.on')).toBeTruthy(); expect(names().sort()).toEqual(['Chitra', 'Gita', 'Jay'])
+    await boot(admin); click('tfoot [data-open="ALL"][data-g="call"]'); await settle()
+    expect(names().sort()).toEqual(['Bala', 'Dinesh', 'Esha', 'Farid', 'Other7']); expect(Array.from(document.querySelectorAll('.fu-row .fu-sub')).map((x) => x.textContent).join()).toContain('Class 7')
+  })
+  it('refused + "also send to administration" counts as Resolved / Admin review (sent to administration); an administrator call override shows with its note and the future promise', async () => {
     await boot(teacher); await chip('all'); (cardOf('Bala').querySelector('[data-a="log"]') as HTMLElement).click(); await tick()
     const r = document.querySelector('input[name=oc][value=REFUSED]') as HTMLInputElement; r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true }))
     ;(document.getElementById('lgR') as HTMLInputElement).checked = true; click('.fu-dlg [data-ok]'); await settle()
-    await chip('wait'); expect(cardOf('Bala').textContent).toContain('Sent to administration')
-    await svc.handlers.fuSetOverride(['u4', 'FOLLOW_UP', 'because', 'Parent prefers evening calls', ''], admin)
-    click('#fuRef'); await settle(); await chip('call'); expect(cardOf('Dinesh').textContent).toContain('Parent prefers evening calls')
+    await chip('done'); expect(cardOf('Bala').textContent).toContain('Sent to administration')
+    await svc.handlers.fuSetOverride(['u3', 'FOLLOW_UP', 'because', 'Parent prefers evening calls', ''], admin)     // Chitra promised 5 Dec (future)
+    click('#fuRef'); await settle(); await chip('call')
+    const c = cardOf('Chitra').textContent!
+    expect(c).toContain('Call needed'); expect(c).toContain('Administration has asked for a call'); expect(c).toContain('promised for 5 Dec'); expect(c).toContain('takes priority'); expect(c).toContain('Parent prefers evening calls')
+    expect(cardOf('Chitra').querySelector('.fu-od')).toBeNull()      // a future promise is not overdue
   })
   it('class list is clean: compact rows, no action buttons, no amounts, no phone numbers', async () => {
-    await boot(admin); click('[data-open="Nursery"]'); await settle()
+    await boot(admin); click('.fu-cname[data-open="Nursery"]'); await settle(); await chip('all')
     expect(document.querySelectorAll('.fu-row').length).toBeGreaterThan(0)
     expect(document.body.innerHTML).not.toMatch(/data-a="(hold|ov|restrict|clrhold|clrov|decide|lift)"/)
     expect(document.body.innerHTML).not.toMatch(/₹/); expect(document.body.innerHTML).not.toContain(PHONE)
-    await chip('verify'); expect(names()).toEqual(['Indu']); await chip('referred'); expect(names()).toEqual(['Hari'])
+    await chip('done'); expect(names().sort()).toEqual(['Anu', 'Hari', 'Indu', 'Kiran'])
+    expect(Array.from(document.querySelectorAll('.fu-row .fu-badge')).map((b) => b.textContent).sort()).toEqual(['Awaiting verification', 'Requirement met', 'Requirement met', 'Sent to administration'])
   })
   it('clicking a student shows status, payment summary, actions and a chronological history — without phone numbers', async () => {
-    await boot(admin); click('[data-open="Nursery"]'); await settle(); await chip('all')
+    await boot(admin); click('.fu-cname[data-open="Nursery"]'); await settle(); await chip('all')
     ;(Array.from(document.querySelectorAll('.fu-row')).find((r) => r.textContent!.includes('Chitra')) as HTMLElement).click(); await settle()
     const s = document.querySelector('.fu-sheet')!, t = s.textContent!
-    for (const x of ['Chitra', 'ID S3', 'Padmaja', 'Payment requirement', 'Not met', 'Next follow-up date', '5 Dec', 'Monthly minimum', '₹2,000', '₹91,357', 'Payment promised for 5 Dec', 'Will pay after salary', 'Hold', 'Override', 'Propose restriction']) expect(t).toContain(x)
+    for (const x of ['Chitra', 'ID S3', 'Padmaja', 'Current situation', 'Why is the student here?', 'Last contacted', 'Last remark', 'Next follow-up', 'Call needed now', 'Verification pending', 'Payment requirement', 'Not met', '5 Dec', 'Monthly minimum', '₹2,000', '₹91,357', 'Payment promised for 5 Dec', 'Will pay after salary', 'Hold', 'Override', 'Propose restriction']) expect(t).toContain(x)
     expect(s.innerHTML).not.toContain(PHONE)
   })
   it('admin actions inside the detail still call the existing API and are recorded in the timeline', async () => {
-    await boot(admin); click('[data-open="Nursery"]'); await settle(); await chip('all')
+    await boot(admin); click('.fu-cname[data-open="Nursery"]'); await settle(); await chip('all')
     ;(Array.from(document.querySelectorAll('.fu-row')).find((r) => r.textContent!.includes('Bala')) as HTMLElement).click(); await settle()
     click('.fu-sheet [data-a="hold"]'); await tick()
     ;(document.getElementById('d1') as HTMLInputElement).value = '2026-12-20'; (document.getElementById('d2') as HTMLInputElement).value = 'Medical'; click('.fu-dlg [data-ok]'); await settle(); await settle()
@@ -241,5 +255,114 @@ describe('administration', () => {
   it('activity tab is a vertical timeline', async () => {
     await boot(admin); click('[data-t="activity"]'); await settle()
     expect(document.querySelector('.fu-tl')).toBeTruthy(); expect(document.querySelector('table')).toBeNull(); expect(document.body.textContent).toContain('Padmaja')
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------
+// Presentation mapping (stored values -> three groups). Pure: rows are what the server returns; nothing is written.
+// ---------------------------------------------------------------------------------------------------------------
+describe('presentation mapping', () => {
+  const row = (o: any = {}) => ({ studentUuid: 'x', studentId: 'X', name: 'X', classLabel: 'Class 4', requirement: 'NOT_MET', action: 'FOLLOW_UP', priority: false, reason: '', referred: false, holdUntil: null, lastContactOn: null, lastContactOutcome: null, promisedOn: null, ...o })
+  const P = (o: any) => { const r = row(o); const snapshot = JSON.stringify(r); const p = w.__fuPresent(r); expect(JSON.stringify({ ...r, _b: undefined, _p: undefined })).toBe(JSON.stringify({ ...JSON.parse(snapshot), _b: undefined, _p: undefined })); return p }
+  beforeEach(async () => { await boot(teacher) })
+  it('Call needed: pending payment, retry due, referral advice, minimum met but other dues', () => {
+    expect(P({}).group).toBe('call')
+    expect(P({ action: 'PRIORITY_FOLLOW_UP' }).group).toBe('call')
+    expect(P({ action: 'REFER_ADMIN' }).group).toBe('call')
+    expect(P({ requirement: 'MET', action: 'PRIORITY_FOLLOW_UP' }).why).toContain('A reminder is advised')
+    expect(P({ action: 'REVIEW_LATER', lastContactOutcome: 'NO_ANSWER', lastContactOn: '2026-11-20' }).group).toBe('call')       // retry date passed
+  })
+  it('a promised date in the FUTURE (even months ahead) is Waiting, never Call needed', () => {
+    for (const d of ['2026-11-26', '2026-12-05', '2027-01-08', '2027-03-31']) {
+      const p = P({ action: 'REVIEW_LATER', lastContactOutcome: 'PROMISED', lastContactOn: '2026-11-20', promisedOn: d })
+      expect(p.group).toBe('wait'); expect(p.callNow).toBe(false); expect(p.why).toContain('No call is needed until then'); expect(p.nextIso).toBe(d)
+    }
+    expect(P({ action: 'REVIEW_LATER', lastContactOutcome: 'REACHED', lastContactOn: '2026-11-20', promisedOn: '2027-01-08' }).why).toContain('A follow-up is planned for 8 Jan 2027')
+  })
+  it('OVERDUE: a promise date in the past with no payment is Call needed with the overdue flag; due today is Call needed but not overdue', () => {
+    const od = P({ action: 'REVIEW_LATER', lastContactOutcome: 'PROMISED', lastContactOn: '2026-11-10', promisedOn: '2026-11-20' })
+    expect(od.group).toBe('call'); expect(od.overdue).toBe(true); expect(od.why).toContain('Payment promised for 20 Nov was not received')
+    const td = P({ action: 'REVIEW_LATER', lastContactOutcome: 'PROMISED', lastContactOn: '2026-11-20', promisedOn: '2026-11-25' })
+    expect(td.group).toBe('call'); expect(td.overdue).toBe(false); expect(td.dueToday).toBe(true)
+  })
+  it('ADMIN OVERRIDE to call takes priority over a future promised date, and says so with the date', () => {
+    const p = P({ action: 'FOLLOW_UP', reason: 'Set by administration. Last payment was in June.', lastContactOutcome: 'PROMISED', lastContactOn: '2026-12-08'.replace('12', '11'), promisedOn: '2027-01-08' })
+    expect(p.group).toBe('call'); expect(p.overdue).toBe(false)
+    expect(p.why).toBe('Administration has asked for a call.')
+    expect(p.extra).toContain('Payment was promised for 8 Jan 2027 (a future date)'); expect(p.extra).toContain('Last payment was in June.')
+  })
+  it('Waiting / On hold: admin hold (with date), admin pause, no follow-up needed, recent contact', () => {
+    const h = P({ requirement: 'HOLD', action: 'REVIEW_LATER', holdUntil: '2026-12-10' }); expect(h.group).toBe('wait'); expect(h.state).toBe('On hold'); expect(h.why).toContain('until 10 Dec'); expect(h.nextDate).toBe('10 Dec')
+    expect(P({ action: 'REVIEW_LATER', reason: 'Set by administration. Paused.' }).group).toBe('wait')
+    expect(P({ action: 'NONE' }).group).toBe('wait')
+    const rc = P({ action: 'REVIEW_LATER', lastContactOn: '2026-11-20', lastContactOutcome: 'REACHED' }); expect(rc.group).toBe('wait'); expect(rc.why).toContain('contacted on 20 Nov')
+    expect(P({ action: 'REVIEW_LATER' }).why).toContain('already scheduled')
+  })
+  it('Resolved / Administrative review keeps the real state: requirement met, awaiting verification, sent to administration', () => {
+    const m = P({ requirement: 'MET', action: 'NONE' }); expect([m.group, m.state]).toEqual(['done', 'Requirement met'])
+    const v = P({ requirement: 'VERIFY', action: 'VERIFY' }); expect([v.group, v.state, v.verifyPending, v.callNow]).toEqual(['done', 'Awaiting verification', true, false])
+    const s = P({ action: 'REVIEW_LATER', referred: true, lastContactOn: '2026-11-20', lastContactOutcome: 'REFERRED' }); expect([s.group, s.state, s.sentToAdmin]).toEqual(['done', 'Sent to administration', true]); expect(s.why).toContain('20 Nov')
+  })
+  it('missing information is shown as "Not recorded", never invented', () => {
+    const p = P({ action: 'REVIEW_LATER', requirement: 'NOT_MET' }); expect(p.lastContact).toBe('Not recorded'); expect(p.nextDate).toBe('Not recorded'); expect(p.remark).toBe('')
+    expect(P({}).why).toContain('No contact has been recorded yet')
+  })
+  it('an unrecognised stored combination is NOT guessed: it is flagged "Needs review" and still counted', () => {
+    expect(P({ requirement: 'SOMETHING_NEW' }).group).toBe('review'); expect(P({ action: 'NEW_ACTION' }).group).toBe('review')
+  })
+  it('every known requirement x action x date combination lands in exactly one group, and group counts always reconcile', () => {
+    const reqs = ['MET', 'NOT_MET', 'HOLD', 'VERIFY'], acts = ['NONE', 'FOLLOW_UP', 'PRIORITY_FOLLOW_UP', 'REVIEW_LATER', 'REFER_ADMIN', 'VERIFY']
+    const dates = [null, '2026-11-01', '2026-11-25', '2026-12-05', '2027-02-01'], outs = [null, 'PROMISED', 'NO_ANSWER', 'REACHED', 'REFERRED', 'REFUSED']
+    const rows: any[] = []
+    for (const requirement of reqs) for (const action of acts) for (const promisedOn of dates) for (const lastContactOutcome of outs) for (const referred of [false, true]) for (const reason of ['', 'Set by administration. x'])
+      rows.push(row({ requirement, action, promisedOn, lastContactOutcome, lastContactOn: lastContactOutcome ? '2026-11-20' : null, referred, reason, holdUntil: requirement === 'HOLD' ? '2026-12-10' : null }))
+    const out = rows.map((r) => w.__fuPresent(r)); expect(out.length).toBe(4 * 6 * 5 * 6 * 2 * 2)
+    out.forEach((p: any) => { expect(['call', 'wait', 'done']).toContain(p.group); expect(typeof p.why).toBe('string'); expect(p.why.length).toBeGreaterThan(5) })
+    const c = w.FollowupPresentation.tally(rows); expect(c.call + c.wait + c.done + c.review).toBe(c.all); expect(c.review).toBe(0); expect(c.met + c.verify + c.referred).toBe(c.done)
+  })
+})
+
+describe('teacher logging maps to the existing five outcomes only', () => {
+  const open = async (name: string) => { await chip('all'); (cardOf(name).querySelector('[data-a="log"]') as HTMLElement).click(); await tick() }
+  const pick = (v: string) => { const r = document.querySelector(`input[name=oc][value=${v}]`) as HTMLInputElement; r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })) }
+  const seg = (g: string) => { click(`.fu-segb[data-g="${g}"]`) }
+  const save = async () => { click('.fu-dlg [data-ok]'); await settle() }
+  it('Requirement met = REACHED + a remark (no new status, no date); the student stays out of Resolved until the ledger shows payment', async () => {
+    await boot(teacher); const before = T.tables.fu_contacts.length; await open('Bala'); seg('met')
+    expect((document.querySelector('input[name=oc]:checked') as HTMLInputElement).value).toBe('MET')
+    ;(document.getElementById('lgN') as HTMLTextAreaElement).value = 'Paid at office on 24 Nov'; await save()
+    const row = T.tables.fu_contacts.slice(-1)[0]
+    expect(T.tables.fu_contacts.length).toBe(before + 1)
+    expect(row).toMatchObject({ outcome: 'REACHED', promised_on: null, referred: false }); expect(row.remark).toBe('Parent says payment has been made. Paid at office on 24 Nov')
+    expect(new Set(T.tables.fu_contacts.map((c: any) => c.outcome)).size).toBeGreaterThan(0); expect(T.tables.fu_contacts.every((c: any) => ['REACHED', 'NO_ANSWER', 'PROMISED', 'REFUSED', 'WRONG_NUMBER', 'OTHER', 'REFERRED'].includes(c.outcome))).toBe(true)
+    expect(T.tables.fu_contacts.some((c: any) => c.outcome === 'OTHER')).toBe(false)
+    await chip('wait'); expect(names()).toContain('Bala'); await chip('done'); expect(names()).not.toContain('Bala')
+  })
+  it('Waiting / On hold with a follow-up date = REACHED + that date (optional); no date stays optional; past date is refused', async () => {
+    await boot(teacher); await open('Bala'); seg('wait'); pick('REACHED')
+    expect((document.getElementById('lgD') as HTMLInputElement).value).toBe('')
+    click('[data-add="7"]'); expect((document.getElementById('lgD') as HTMLInputElement).value).toBe('2026-12-02'); await save()
+    expect(T.tables.fu_contacts.slice(-1)[0]).toMatchObject({ outcome: 'REACHED', promised_on: '2026-12-02' })
+    await chip('wait'); expect(cardOf('Bala').textContent).toContain('follow-up is planned for 2 Dec')
+    await open('Bala'); seg('wait'); pick('REACHED'); (document.getElementById('lgD') as HTMLInputElement).value = '2026-11-01'; const n = T.tables.fu_contacts.length; await save()
+    expect(T.tables.fu_contacts.length).toBe(n); expect(Array.from(document.querySelectorAll('.fu-toast')).pop()!.textContent).toContain('follow-up date from today')
+  })
+  it('switching REACHED after an auto-filled promised date never sends a date the teacher did not choose', async () => {
+    await boot(teacher); await open('Bala'); seg('wait'); pick('PROMISED'); expect((document.getElementById('lgD') as HTMLInputElement).value).toBe('2026-11-28'); pick('REACHED')
+    expect((document.getElementById('lgD') as HTMLInputElement).value).toBe(''); await save(); expect(T.tables.fu_contacts.slice(-1)[0].promised_on).toBe(null)
+  })
+  it('Call needed group keeps No answer / Parent refused (+ refer) / Send to administration with their existing meaning', async () => {
+    await boot(teacher); await open('Bala'); seg('call'); pick('NO_ANSWER'); await save(); expect(T.tables.fu_contacts.slice(-1)[0]).toMatchObject({ outcome: 'NO_ANSWER', promised_on: null, referred: false })
+    await open('Bala'); seg('call'); pick('REFUSED'); (document.getElementById('lgR') as HTMLInputElement).checked = true; await save(); expect(T.tables.fu_contacts.slice(-1)[0]).toMatchObject({ outcome: 'REFUSED', referred: true })
+    await open('Bala'); seg('call'); pick('REFERRED'); await save(); expect(T.tables.fu_contacts.slice(-1)[0]).toMatchObject({ outcome: 'REFERRED', referred: true })
+  })
+})
+
+describe('read-only guarantee while browsing', () => {
+  it('opening the overview, class lists, every group and student details performs no database writes', async () => {
+    await boot(admin); T.state.writes.length = 0
+    click('tfoot [data-open="ALL"][data-g="call"]'); await settle(); click('[data-t="overview"]'); await settle(); click('[data-open="Nursery"][data-g="wait"]'); await settle(); click('[data-t="overview"]'); await settle()
+    click('.fu-cname[data-open="Nursery"]'); await settle(); await chip('all'); (document.querySelector('.fu-row') as HTMLElement).click(); await settle(); await settle()
+    expect(T.state.writes).toEqual([])
   })
 })
