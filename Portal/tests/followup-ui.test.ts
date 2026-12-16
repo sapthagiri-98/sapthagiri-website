@@ -45,7 +45,7 @@ function seed() {
     fu_holds: [{ id: 5, student_uuid: 'u10', hold_until: '2026-12-10', reason: 'Parent hospitalised', active: true, set_by: 'Principal' }],
     fu_admin_decisions: [
       dec(81, 'u13', 'REQUIRE_AMOUNT', { amount: 8000, note: 'Please clear 8000 this month' }),
-      dec(82, 'u14', 'HOLD', { review_on: '2026-12-20', note: 'Family illness' }),
+      dec(82, 'u14', 'HOLD', { review_on: '2026-12-20', reason_code: 'HARDSHIP', note: 'Family illness' }),
       dec(83, 'u15', 'HOLD', { review_on: '2026-11-25', note: 'Review today' }),
     ],
   }
@@ -107,7 +107,7 @@ describe('teacher dashboard: three categories + separate administration link', (
   it('on hold shows the date it comes back; commitment shows date, amount and what the parent said', async () => {
     await boot(teacher); await chip('hold')
     expect(cardOf('Chitra').textContent).toMatch(/committed to pay on 5 Dec \(₹5,000\)/); expect(cardOf('Chitra').textContent).toContain('Parent will pay in instalments'); expect(cardOf('Chitra').textContent).toContain('Back in Need a call on: 5 Dec')
-    expect(cardOf('Nila').textContent).toMatch(/on hold until 20 Dec/); expect(cardOf('Indu').textContent).toMatch(/office is checking/)
+    expect(cardOf('Nila').textContent).toMatch(/no call for now \(family hardship or emergency\)\. Review on 20 Dec/); expect(cardOf('Indu').textContent).toMatch(/office is checking/)
     expect(cardOf('Indu').querySelector('[data-a=log]')).toBeNull()
   })
   it('no phone numbers and no ledger figures reach the teacher page', async () => {
@@ -207,8 +207,9 @@ describe('administration', () => {
     await boot(admin); click('.fu-sc.g-admin'); await settle(); click('.fu-row'); await settle()
     ;(q('.fu-sheet [data-a=dAmt]') as HTMLElement).click(); await tick()
     await save(); expect(lastToast()).toMatch(/amount/i)
+    expect(dlg().textContent).toContain('Follow-up date (optional)'); expect(dlg().textContent).toContain('Without a date: the teacher is asked to call straight away')
     setVal('#d1', '6500'); setVal('#d2', 'Please collect before the 5th'); await save()
-    const d = T.tables.fu_admin_decisions.find((x: any) => x.student_uuid === 'u8'); expect(d).toMatchObject({ decision: 'REQUIRE_AMOUNT', amount: 6500, note: 'Please collect before the 5th', decided_by: 'Principal' })
+    const d = T.tables.fu_admin_decisions.find((x: any) => x.student_uuid === 'u8'); expect(d).toMatchObject({ decision: 'REQUIRE_AMOUNT', amount: 6500, review_on: null, note: 'Please collect before the 5th', decided_by: 'Principal' })
     expect(T.state.writes.filter((x: string) => x.includes('fee_'))).toEqual([])
     await settle(); expect(names()).toEqual([])                       // the administration queue no longer lists Hari
     await chip('call')
@@ -218,16 +219,49 @@ describe('administration', () => {
   it('On hold decision: needs a future review date; the case then shows On hold until that date', async () => {
     await boot(admin); click('.fu-sc.g-admin'); await settle(); click('.fu-row'); await settle()
     ;(q('.fu-sheet [data-a=dHold]') as HTMLElement).click(); await tick()
-    setVal('#d1', '2026-11-25'); await save(); expect(lastToast()).toMatch(/after today/)
-    setVal('#d1', '2026-12-15'); setVal('#d2', 'Parent abroad'); await save()
-    expect(T.tables.fu_admin_decisions.find((x: any) => x.student_uuid === 'u8')).toMatchObject({ decision: 'HOLD', review_on: '2026-12-15', note: 'Parent abroad' })
+    expect(Array.from(dlg().querySelectorAll('input[name=hr] + span')).map((x) => x.textContent)).toEqual(['Recent substantial payment', 'Parent will meet the principal', 'Family hardship or emergency', 'Concession or fee adjustment under review', 'Other'])
+    await save(); expect(lastToast()).toMatch(/why the case is on hold/)
+    pick('hr', 'RECENT_PAYMENT'); await save(); expect(lastToast()).toMatch(/review date after today/)
+    ;(dlg().querySelector('[data-add="60"]') as HTMLElement).click(); expect((dlg().querySelector('#d3') as HTMLInputElement).value).toBe('2027-01-24')   // 2 months quick option
+    setVal('#d3', '2026-12-15'); setVal('#d2', 'Parent abroad'); await save()
+    expect(T.tables.fu_admin_decisions.find((x: any) => x.student_uuid === 'u8')).toMatchObject({ decision: 'HOLD', reason_code: 'RECENT_PAYMENT', review_on: '2026-12-15', note: 'Parent abroad' })
     const t = await svc.handlers.fuAdminClass(['Nursery'], admin); expect(t.students.find((s: any) => s.name === 'Hari').workflow).toMatchObject({ group: 'HOLD', until: '2026-12-15' })
   })
   it('student details: current situation, history with decisions, calculation kept, no phone numbers', async () => {
     await boot(admin); const cls = q('#fuCls') as HTMLSelectElement; click('.fu-sc.g-call'); await settle()
     const mani = Array.from(document.querySelectorAll('.fu-row')).find((r) => r.querySelector('.fu-name')!.textContent === 'Mani') as HTMLElement; mani.click(); await settle()
-    const t = q('.fu-sheet').textContent!; expect(t).toContain('Administration decision'); expect(t).toContain('Amount to be paid ₹8,000'); expect(t).toContain('Detailed calculation'); expect(t).toContain('Follow-up history'); expect(t).not.toContain(PHONE)
+    const t = q('.fu-sheet').textContent!; expect(t).toContain('Administration decision'); expect(t).toContain('Amount to be paid ₹8,000'); expect(t).toContain('Fee summary'); expect(t).toContain('No payment recorded'); expect(t).toContain('Follow-up history'); expect(t).not.toContain(PHONE)
     expect(t).toContain('Administration: amount to be paid')
+  })
+})
+
+describe('administrator extras: amount with optional follow-up date; fee detail inside the panel', () => {
+  const openRow = async (name: string) => { const r = Array.from(document.querySelectorAll('.fu-row')).find((x) => x.querySelector('.fu-name')!.textContent === name) as HTMLElement; r.click(); await settle() }
+  it('amount with a follow-up date waits On hold until that date (no call needed yet)', async () => {
+    await boot(admin); click('.fu-sc.g-admin'); await settle(); click('.fu-row'); await settle()
+    ;(q('.fu-sheet [data-a=dAmt]') as HTMLElement).click(); await tick()
+    setVal('#d1', '3000'); ;(dlg().querySelector('[data-add="14"]') as HTMLElement).click(); await save()
+    expect(T.tables.fu_admin_decisions.find((x: any) => x.student_uuid === 'u8')).toMatchObject({ amount: 3000, review_on: '2026-12-09' })
+    const t = await svc.handlers.fuAdminClass(['Nursery'], admin); expect(t.students.find((s: any) => s.name === 'Hari').workflow).toMatchObject({ group: 'HOLD', code: 'ADMIN_AMOUNT_WAIT', until: '2026-12-09' })
+  })
+  it('details show a clear fee summary: assigned / paid / outstanding, last payment with date and category, history, link to Fee Management; no technical jargon', async () => {
+    await boot(admin); click('.fu-sc.g-met'); await settle(); await openRow('Anu')
+    const t = q('.fu-sheet').textContent!
+    expect(t).toContain('Fee summary'); expect(t).toContain('Total assigned'); expect(t).toContain('₹91,357'); expect(t).toContain('Outstanding')
+    expect(t).toMatch(/Last payment10 Nov · ₹2,000 · Tuition/); expect(t).toContain('Payment history (1)'); expect(t).toContain('By fee type')
+    expect(t).not.toMatch(/Detailed calculation|Technical detail|Priority fees pending|Deferrable|Rule applied|Workflow code/)
+    expect(q('.fu-sheet a.fu-btn').getAttribute('href')).toBe('fee-ledger-view.html?student=S1&from=followup'); expect(t).not.toContain(PHONE)
+  })
+  it('long payment history is collapsed to the latest 5 with a Show all button', async () => {
+    await boot(admin)
+    for (let i = 0; i < 7; i++) { T.tables.fee_payments.push({ id: 300 + i, student_id: 'S2', receipt_id: 'R' + i, receipt_year: '2026-27', pay_date: '2026-11-0' + (i + 1), amount: 100, mode: 'Cash', void: i === 6 }); T.tables.fee_payment_allocations.push({ payment_id: 300 + i, academic_year: '2026-27', fee_type_code: 'TUITION', amount: 100 }) }
+    click('.fu-sc.g-call'); await settle(); await openRow('Bala')
+    expect(q('.fu-sheet').querySelectorAll('#fuPay tbody tr').length).toBe(5); click('#fuPayAll'); expect(q('.fu-sheet').querySelectorAll('#fuPay tbody tr').length).toBe(7)
+    expect(q('.fu-sheet').querySelector('#fuPay tr.void')!.textContent).toContain('CANCELLED')
+  })
+  it('overview has a green bar for Payment requirement met and no inner scrolling container', async () => {
+    await boot(admin)
+    expect(document.querySelectorAll('.fu-tbl tbody .fu-bar2.green').length).toBe(13); expect(q('.fu-tbl tbody tr .fu-bar2.green i')).not.toBeNull()
   })
 })
 

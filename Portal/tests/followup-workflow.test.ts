@@ -104,7 +104,9 @@ describe('referral and administrator decisions', () => {
   it('only two decisions exist and they are validated', async () => {
     await expect(h.fuAdminDecide([{ studentUuid: 'u2', decision: 'RESOLVED' }], admin)).rejects.toThrow(/Choose a decision/)
     await expect(h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 0 }], admin)).rejects.toThrow(/amount/)
-    await expect(h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reviewOn: '2026-11-25' }], admin)).rejects.toThrow(/after today/)
+    await expect(h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reason: 'OTHER', reviewOn: '2026-11-25' }], admin)).rejects.toThrow(/after today/)
+    await expect(h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reviewOn: '2026-12-20' }], admin)).rejects.toThrow(/why the case is on hold/)
+    await expect(h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 500, reviewOn: '2026-11-20' }], admin)).rejects.toThrow(/after today/)
     await expect(h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD' }], admin)).rejects.toThrow(/review date/)
   })
   it('Specify amount: leaves the queue, returns to Need a call, teacher sees the instruction; referral never reappears', async () => {
@@ -124,18 +126,18 @@ describe('referral and administrator decisions', () => {
     await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-10', committedAmount: 3000 }], teacher); expect((await wf('Bala')).group).toBe('HOLD')
   })
   it('On hold decision: stays On hold until the review date, returns ON that date, queue is cleared', async () => {
-    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reviewOn: '2026-12-10', note: 'family issue' }], admin)
+    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reason: 'HARDSHIP', reviewOn: '2026-12-10', note: 'family issue' }], admin)
     expect(await wf('Bala')).toMatchObject({ group: 'HOLD', code: 'ADMIN_REVIEW_HOLD', until: '2026-12-10' })
     TODAY = '2026-12-09'; expect((await wf('Bala')).group).toBe('HOLD')
     TODAY = '2026-12-10'; expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'ADMIN_REVIEW_DUE', dueToday: true })
     TODAY = '2026-12-20'; expect(await wf('Bala')).toMatchObject({ group: 'CALL', overdue: true })
   })
   it('On hold decision: if the ledger shows the requirement met by the review date it goes straight to Payment requirement met', async () => {
-    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reviewOn: '2026-12-10' }], admin)
+    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reason: 'RECENT_PAYMENT', reviewOn: '2026-12-10' }], admin)
     TODAY = '2026-12-10'; pay(2, '2026-12-08', 2000); expect((await wf('Bala')).group).toBe('MET')
   })
   it('a second referral after a decision returns to the queue; a newer decision supersedes the older', async () => {
-    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reviewOn: '2026-12-10' }], admin)
+    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reason: 'RECENT_PAYMENT', reviewOn: '2026-12-10' }], admin)
     TODAY = '2026-12-11'
     await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'DISPUTES_AMOUNT' }], teacher); expect((await wf('Bala')).group).toBe('ADMIN')
     await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 1000 }], admin); expect((await wf('Bala')).code).toBe('ADMIN_AMOUNT')
@@ -152,3 +154,46 @@ describe('referral and administrator decisions', () => {
     const json = JSON.stringify(await h.fuMyClass([], teacher)); expect(json).not.toMatch(/outstanding|billed|balance|internal|priorityBalance|paidInWindow|"admin"/i)
   })
 })
+
+describe('more administrator options: amount with optional follow-up date, hold reasons, fee detail', () => {
+  beforeEach(async () => { await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'REFUSED_TO_PAY' }], teacher) })
+  it('amount WITHOUT a follow-up date: goes straight to Need a call', async () => {
+    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 2000 }], admin)
+    expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'ADMIN_AMOUNT', instruction: { amount: 2000, followUpOn: null } })
+  })
+  it('amount WITH a follow-up date: On hold (no call) until that date, then Need a call ON the date', async () => {
+    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 2000, reviewOn: '2026-12-05', note: 'after salary' }], admin)
+    expect(await wf('Bala')).toMatchObject({ group: 'HOLD', code: 'ADMIN_AMOUNT_WAIT', until: '2026-12-05', instruction: { amount: 2000 } })
+    TODAY = '2026-12-05'; expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'ADMIN_AMOUNT', dueToday: true })
+    TODAY = '2026-12-09'; expect(await wf('Bala')).toMatchObject({ group: 'CALL', overdue: true })
+  })
+  it('amount with a follow-up date is still Met as soon as the ledger shows the amount paid', async () => {
+    await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 1000, reviewOn: '2026-12-05' }], admin)
+    TODAY = '2026-11-30'; pay(2, '2026-11-28', 1000); expect(await wf('Bala')).toMatchObject({ group: 'MET', code: 'DECISION_CLEARED' })
+  })
+  it('hold needs a reason from the short list; the reason is stored and shown to the teacher', async () => {
+    for (const r of ['RECENT_PAYMENT', 'MEET_PRINCIPAL', 'HARDSHIP', 'CONCESSION', 'OTHER']) {
+      await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'OTHER' }], teacher)
+      await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reason: r, reviewOn: '2026-12-25' }], admin)
+      expect((await wf('Bala')).instruction.reason).toBe(r)
+    }
+    expect(T.tables.fu_admin_decisions.at(-1).reason_code).toBe('OTHER')
+    const hist = await h.fuContactHistory(['u2'], admin); expect(hist[0]).toMatchObject({ outcome: 'ADMIN_HOLD', response: 'OTHER' })
+  })
+  it('fee detail: admin only; totals, categories, last payment with date + category, full history; read-only', async () => {
+    pay(2, '2026-11-20', 700); T.tables.fee_payments.at(-1).receipt_id = 'R-1'; T.tables.fee_payments.at(-1).mode = 'UPI'
+    T.state.writes.length = 0
+    await expect(h.fuAdminFeeDetail(['u2'], teacher)).rejects.toThrow(/Management only/)
+    const d = await h.fuAdminFeeDetail(['u2'], admin)
+    expect(d).toMatchObject({ studentId: 'S2', assigned: 20000, paid: 700, outstanding: 19300 })
+    expect(d.byType.find((x: any) => x.code === 'TUITION')).toMatchObject({ assigned: 20000, paid: 700, balance: 19300 })
+    expect(d.lastPayment).toMatchObject({ date: '2026-11-20', amount: 700, receipt: 'R-1', mode: 'UPI', categories: [{ code: 'TUITION', amount: 700 }] })
+    expect(d.payments.length).toBe(1); expect(T.state.writes).toEqual([])
+  })
+  it('a voided payment is listed but never counted or shown as the last payment', async () => {
+    pay(2, '2026-11-20', 700); pay(2, '2026-11-22', 900); T.tables.fee_payments.at(-1).void = true; T.tables.fee_payments.at(-1).void_reason = 'wrong entry'
+    const d = await h.fuAdminFeeDetail(['u2'], admin)
+    expect(d.paid).toBe(700); expect(d.lastPayment.date).toBe('2026-11-20'); expect(d.payments.map((p: any) => p.void)).toEqual([true, false])
+  })
+})
+

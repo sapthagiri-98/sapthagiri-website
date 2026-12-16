@@ -13,13 +13,14 @@ create table if not exists app.fu_admin_decisions (
   academic_year text        not null,
   decision      text        not null,                 -- REQUIRE_AMOUNT | HOLD
   amount        numeric(12,2),                        -- REQUIRE_AMOUNT: amount the parent must clear
-  review_on     date,                                 -- HOLD: the case returns to Need a call ON this date
+  review_on     date,                                 -- HOLD: case returns to Need a call ON this date. REQUIRE_AMOUNT: optional follow-up date (none = teacher calls immediately)
+  reason_code   text,                                 -- HOLD: RECENT_PAYMENT | MEET_PRINCIPAL | HARDSHIP | CONCESSION | OTHER
   note          text,
   decided_by    text        not null,
   decided_at    timestamptz not null default now(),
   constraint fu_admin_decisions_kind_ck check (decision in ('REQUIRE_AMOUNT','HOLD')),
   constraint fu_admin_decisions_shape_ck check (
-    (decision = 'REQUIRE_AMOUNT' and amount is not null and amount > 0 and review_on is null) or
+    (decision = 'REQUIRE_AMOUNT' and amount is not null and amount > 0) or
     (decision = 'HOLD' and review_on is not null and amount is null))
 );
 create index if not exists ix_fu_admin_decisions_student on app.fu_admin_decisions (student_uuid, decided_at desc);

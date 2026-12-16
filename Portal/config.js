@@ -281,7 +281,7 @@ window.PORTAL_CONFIG = {
   SUPABASE_FU_FNS: [
     "fuWhoAmI", "fuListAssignments", "fuAssignIncharge", "fuRemoveIncharge", "fuInchargeHistory",
     "fuMyClass", "fuLogContact", "fuContactHistory",
-    "fuAdminClass", "fuAdminOverview", "fuAdminDecide", "fuGetPolicy", "fuSavePolicy",
+    "fuAdminClass", "fuAdminOverview", "fuAdminDecide", "fuAdminFeeDetail", "fuGetPolicy", "fuSavePolicy",
     "fuSetHold", "fuClearHold", "fuSetOverride", "fuClearOverride",
     "fuProposeRestriction", "fuDecideRestriction", "fuAdminActivity"
   ],

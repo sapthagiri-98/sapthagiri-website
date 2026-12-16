@@ -373,6 +373,7 @@ export function teacherView(
 // and nothing here reads a parent's verbal statement as proof of payment.
 export type Group = "CALL" | "HOLD" | "MET" | "ADMIN";
 export const COMMIT_NOTES = ["PAY_FULL", "PAY_INSTALMENTS", "MORE_TIME", "OTHER"];
+export const HOLD_REASONS = ["RECENT_PAYMENT", "MEET_PRINCIPAL", "HARDSHIP", "CONCESSION", "OTHER"];
 export const REFER_REASONS = ["REFUSED_TO_PAY", "WILL_SEE_PRINCIPAL", "CLAIMS_PAID", "STOP_CALLING", "DISPUTES_AMOUNT", "OTHER"];
 export interface Workflow {
   group: Group;
@@ -383,13 +384,13 @@ export interface Workflow {
   retryOn: string | null;             // NO_ANSWER: date of the next retry (still a CALL)
   committedAmount: number | null;     // what the parent said they would pay (teacher-entered, informational only)
   commitNote: string | null;          // quick-select note recorded with a commitment
-  instruction: { amount: number | null; note: string; decidedOn: string; kind: "REQUIRE_AMOUNT" | "HOLD" } | null; // administrator decision
+  instruction: { amount: number | null; note: string; decidedOn: string; kind: "REQUIRE_AMOUNT" | "HOLD"; reason: string; followUpOn: string | null } | null; // administrator decision
   referral: { on: string; reason: string; remark: string } | null;                                                   // pending or latest referral
 }
 export interface ClassifyInput {
   today: string; ev: Evaluation;
   lastContact?: { contacted_on: string; outcome: string; promised_on?: string | null; referred?: boolean; created_at?: string; response?: string | null; remark?: string | null; committed_amount?: any } | null;
-  decision?: { decision: string; amount?: any; review_on?: string | null; note?: string | null; decided_at: string } | null;
+  decision?: { decision: string; amount?: any; review_on?: string | null; reason_code?: string | null; note?: string | null; decided_at: string } | null;
   adminActAt?: string | null;        // latest administrator action on this student (decision, hold or override) — clears a referral
   payments: { id: number; pay_date: string | null; amount: any; void?: boolean }[];
   allocs: { payment_id: number; amount: any }[];
@@ -399,7 +400,7 @@ const ts = (s: any) => { const n = Date.parse(S(s)); return isNaN(n) ? 0 : n; };
 
 export function classify(inp: ClassifyInput): Workflow {
   const { today, ev } = inp, lc = inp.lastContact || null, d = inp.decision || null;
-  const dec = d ? { amount: d.amount == null ? null : N(d.amount), note: S(d.note), decidedOn: S(d.decided_at).slice(0, 10), kind: S(d.decision) as "REQUIRE_AMOUNT" | "HOLD" } : null;
+  const dec = d ? { amount: d.amount == null ? null : N(d.amount), note: S(d.note), decidedOn: S(d.decided_at).slice(0, 10), kind: S(d.decision) as "REQUIRE_AMOUNT" | "HOLD", reason: S(d.reason_code), followUpOn: d.review_on ? S(d.review_on) : null } : null;
   const base: Workflow = { group: "CALL", code: "CALL_NEEDED", until: null, overdue: false, dueToday: false, retryOn: null,
     committedAmount: null, commitNote: null, instruction: dec && dec.kind ? dec : null, referral: null };
   const w = (group: Group, code: string, extra: Partial<Workflow> = {}): Workflow => ({ ...base, group, code, ...extra });
@@ -424,7 +425,9 @@ export function classify(inp: ClassifyInput): Workflow {
   // 3. Administrator decisions
   const lcAfter = !!lc && (!d || ts(lc.created_at) > ts(d.decided_at));
   if (d && dec!.kind === "HOLD" && d.review_on && d.review_on > today) return w("HOLD", "ADMIN_REVIEW_HOLD", { until: d.review_on });
-  if (d && dec!.kind === "REQUIRE_AMOUNT" && !lcAfter) return w("CALL", "ADMIN_AMOUNT");
+  // amount decided WITH a follow-up date: no call until that date; WITHOUT one the teacher is asked to call straight away
+  if (d && dec!.kind === "REQUIRE_AMOUNT" && !lcAfter && d.review_on && d.review_on > today) return w("HOLD", "ADMIN_AMOUNT_WAIT", { until: d.review_on });
+  if (d && dec!.kind === "REQUIRE_AMOUNT" && !lcAfter) return w("CALL", "ADMIN_AMOUNT", d.review_on ? { dueToday: d.review_on === today, overdue: d.review_on < today } : {});
   if (d && dec!.kind === "HOLD" && !lcAfter) {
     const due = S(d.review_on); return w("CALL", "ADMIN_REVIEW_DUE", { overdue: due < today, dueToday: due === today });
   }

@@ -10,7 +10,7 @@
 // =============================================================================
 import {
   Policy, DEFAULT_POLICY, mergePolicy, validatePolicy, normClass, classLabel, sortClasses, classWeight, minimumFor,
-  buildAccount, evaluate, teacherView, ACTIONS, Evaluation, phaseFor, R2, classify, COMMIT_NOTES, REFER_REASONS,
+  buildAccount, evaluate, teacherView, ACTIONS, Evaluation, phaseFor, R2, classify, COMMIT_NOTES, REFER_REASONS, HOLD_REASONS,
 } from "./followup-engine.ts";
 
 const S = (v: any) => (v == null ? "" : String(v)).trim();
@@ -116,7 +116,7 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       return {
         ...teacherView(s, classCode, ev, { lastContact, restriction, referred, workflow }),
         admin: {
-          decision: decision ? { id: decision.id, decision: decision.decision, amount: decision.amount == null ? null : Number(decision.amount), reviewOn: decision.review_on, note: decision.note, decidedBy: decision.decided_by, decidedAt: decision.decided_at } : null,
+          decision: decision ? { id: decision.id, decision: decision.decision, amount: decision.amount == null ? null : Number(decision.amount), reviewOn: decision.review_on, note: decision.note, decidedBy: decision.decided_by, decidedAt: decision.decided_at, reason: decision.reason_code || null } : null,
           minimum: ev.internal.minimum, paidInWindow: ev.internal.paidInWindow, outstanding: ev.internal.outstanding,
           priorityBalance: ev.internal.priorityBalance, deferrableBalance: ev.internal.deferrableBalance, byCode: ev.internal.byCode,
           reasonCode: ev.reasonCode, substantialOn: ev.internal.substantialOn,
@@ -242,8 +242,8 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
         if (!asg || !e[0] || S(e[0].class) !== S(asg.class_code)) throw new Error("This student is not in your class.");
       }
       const contacts = (must(await db.from("fu_contacts").select("contacted_on,outcome,response,promised_on,committed_amount,remark,referred,created_by,created_at").eq("student_uuid", uuid).order("created_at", { ascending: false }), "History") || []);
-      const decisions = (must(await db.from("fu_admin_decisions").select("decision,amount,review_on,note,decided_by,decided_at").eq("student_uuid", uuid).order("decided_at", { ascending: false }), "Decisions") || [])
-        .map((d: any) => ({ contacted_on: S(d.decided_at).slice(0, 10), outcome: d.decision === "HOLD" ? "ADMIN_HOLD" : "ADMIN_AMOUNT", response: null, promised_on: d.review_on || null, committed_amount: d.amount ?? null, remark: d.note || null, referred: false, created_by: d.decided_by, created_at: d.decided_at, admin_decision: true }));
+      const decisions = (must(await db.from("fu_admin_decisions").select("decision,amount,review_on,reason_code,note,decided_by,decided_at").eq("student_uuid", uuid).order("decided_at", { ascending: false }), "Decisions") || [])
+        .map((d: any) => ({ contacted_on: S(d.decided_at).slice(0, 10), outcome: d.decision === "HOLD" ? "ADMIN_HOLD" : "ADMIN_AMOUNT", promised_on: d.review_on || null, committed_amount: d.amount ?? null, remark: d.note || null, response: d.reason_code || null, referred: false, created_by: d.decided_by, created_at: d.decided_at, admin_decision: true }));
       return [...contacts, ...decisions].sort((x: any, y: any) => S(y.created_at).localeCompare(S(x.created_at))).slice(0, 50);
     },
 
@@ -296,18 +296,49 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       const e = must(await db.from("student_enrollments").select("class,enrollment_type,leaving_date").eq("academic_year", year).eq("student_uuid", uuid).order("id", { ascending: false }).limit(1), "Enrollment") || [];
       if (!e[0] || enrInactive(e[0])) throw new Error("This student is not an active student of the current year.");
       const note = clip(p.note, 500) || null;
-      let amount: number | null = null, reviewOn: string | null = null;
+      let amount: number | null = null, reviewOn: string | null = null, reason: string | null = null;
+      if (S(p.reviewOn) && (!isIso(p.reviewOn) || S(p.reviewOn) <= today())) throw new Error("Choose a follow-up / review date after today.");
+      if (S(p.reviewOn)) reviewOn = S(p.reviewOn);
       if (kind === "REQUIRE_AMOUNT") {
         amount = Number(p.amount); if (!isFinite(amount) || amount <= 0 || amount > 10000000) throw new Error("Enter the amount the parent must pay (greater than zero).");
         amount = R2(amount);
       } else {
-        if (!isIso(p.reviewOn) || S(p.reviewOn) <= today()) throw new Error("Choose a review date after today.");
-        reviewOn = S(p.reviewOn);
+        if (!reviewOn) throw new Error("Choose a review date after today.");
+        reason = S(p.reason).toUpperCase(); if (!HOLD_REASONS.includes(reason)) throw new Error("Choose why the case is on hold.");
       }
-      const row = { student_uuid: uuid, class_code: S(e[0].class), academic_year: year, decision: kind, amount, review_on: reviewOn, note, decided_by: S(who.name) };
+      const row = { student_uuid: uuid, class_code: S(e[0].class), academic_year: year, decision: kind, amount, review_on: reviewOn, ...(reason ? { reason_code: reason } : {}), note, decided_by: S(who.name) };
       const ins = must(await db.from("fu_admin_decisions").insert(row).select().single(), "Save decision");
       await audit(who, kind === "HOLD" ? "ADMIN_DECIDE_HOLD" : "ADMIN_DECIDE_AMOUNT", "fu_admin_decisions", ins?.id, null, { student: uuid, kind, amount, reviewOn });
       return { ok: true };
+    },
+    /** READ-ONLY fee picture of one student for administrators (charges, payments, allocations). Nothing is written. */
+    async fuAdminFeeDetail(a, who) {
+      requireAdmin(who);
+      const uuid = S(a[0]); if (!uuid) throw new Error("Student is required.");
+      const year = await currentYear();
+      const st = must(await db.from("students").select("student_uuid,student_id,name").eq("student_uuid", uuid).maybeSingle(), "Student");
+      if (!st) throw new Error("Student not found.");
+      const sid = S(st.student_id);
+      const [charges, pays] = await Promise.all([
+        must(await db.from("fee_charges").select("student_id,academic_year,fee_type_code,amount").eq("student_id", sid), "Charges") || [],
+        must(await db.from("fee_payments").select("*").eq("student_id", sid), "Payments") || [],
+      ]);
+      const live = pays.filter((p: any) => !p.void);
+      const allocs = live.length ? (must(await db.from("fee_payment_allocations").select("payment_id,academic_year,fee_type_code,amount").in("payment_id", pays.map((p: any) => p.id)), "Allocations") || []) : [];
+      const account = buildAccount({ charges, payments: live, allocs: allocs.filter((x: any) => live.some((p: any) => p.id === x.payment_id)) }, year);
+      const byType: Record<string, { code: string; assigned: number; paid: number; balance: number }> = {};
+      for (const c of charges) if (S(c.academic_year) === year) (byType[S(c.fee_type_code)] ??= { code: S(c.fee_type_code), assigned: 0, paid: 0, balance: 0 }).assigned = R2(byType[S(c.fee_type_code)]?.assigned + Number(c.amount) || Number(c.amount));
+      const liveIds = new Set(live.map((p: any) => p.id));
+      for (const x of allocs) if (liveIds.has(x.payment_id) && S(x.academic_year) === year) { const k = S(x.fee_type_code); (byType[k] ??= { code: k, assigned: 0, paid: 0, balance: 0 }).paid = R2((byType[k]?.paid || 0) + Number(x.amount)); }
+      for (const k of Object.keys(account.byCode)) (byType[k] ??= { code: k, assigned: 0, paid: 0, balance: 0 });
+      for (const k of Object.keys(byType)) byType[k].balance = R2(account.byCode[k] ?? Math.max(0, byType[k].assigned - byType[k].paid));
+      const cats = (id: any) => allocs.filter((x: any) => x.payment_id === id).map((x: any) => ({ code: S(x.fee_type_code), year: S(x.academic_year), amount: Number(x.amount) }));
+      const list = pays.map((p: any) => ({ id: p.id, receipt: S(p.receipt_id), date: p.pay_date || null, mode: S(p.mode), amount: Number(p.amount), void: !!p.void, voidReason: S(p.void_reason), receivedBy: S(p.received_by), remarks: S(p.remarks), categories: cats(p.id) }))
+        .sort((x: any, y: any) => S(y.date).localeCompare(S(x.date)) || (y.id - x.id)).slice(0, 200);
+      const last = list.find((p: any) => !p.void && p.date) || null;
+      const assigned = R2(Object.values(byType).reduce((s, x) => s + x.assigned, 0));
+      const paid = R2(Object.values(byType).reduce((s, x) => s + x.paid, 0));
+      return { studentId: sid, name: S(st.name), year, assigned, paid, outstanding: account.outstanding, byType: Object.values(byType), lastPayment: last, payments: list };
     },
     async fuSetHold(a, who) {
       requireAdmin(who);
