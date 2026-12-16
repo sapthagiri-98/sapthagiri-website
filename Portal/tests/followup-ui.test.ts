@@ -166,18 +166,18 @@ describe('logging a follow-up', () => {
 })
 
 describe('administration', () => {
-  it('overview shows compact summary cards and one row per class, with no wide table', async () => {
+  it('overview shows compact summary cards and one table row per class', async () => {
     await boot(admin)
     const t = document.body.textContent!
     for (const x of ['Need a call', 'Payment requirement met', 'Follow-ups due today', 'Overdue promised payments', 'Sent to administration', 'Awaiting verification', 'Total students', 'Follow-up scheduled', 'On hold / no action', 'Padmaja', 'No in-charge assigned', 'Class 10']) expect(t).toContain(x)
-    expect(document.querySelector('table')).toBeNull()
+    expect(document.querySelectorAll('.fu-tbl tbody tr').length).toBe(13)
   })
   it('overview numbers are tallied the same way as class detail, and due/overdue load automatically', async () => {
     await boot(admin); await new Promise((r) => setTimeout(r, 800)); await settle()
     const cards = Array.from(document.querySelectorAll('.fu-stat')).map((c) => c.textContent)
     expect(cards.find((c) => c!.includes('Overdue promised payments'))).toMatch(/^2/)       // Dinesh, Esha
     expect(cards.find((c) => c!.includes('Need a call'))).toMatch(/^5/)    // 4 in Nursery + 1 in Class 7
-    expect(document.querySelector('[data-open="Nursery"]')!.textContent).toContain('4 need a call')
+    expect(Number(document.querySelector('[data-open="Nursery"]')!.querySelectorAll('td')[3].textContent)).toBe(4)
   })
   it('overview groups are a true partition: the six groups add up to Total students, in the school total and in every class row', async () => {
     await boot(admin); await settle()
@@ -186,10 +186,11 @@ describe('administration', () => {
     expect(n('Total students')).toBeGreaterThan(0)
     expect(groups.reduce((a, g) => a + n(g), 0)).toBe(n('Total students'))
     for (const row of Array.from(document.querySelectorAll('.fu-crow'))) {
-      const total = Number(/(\d+) students/.exec(row.textContent!)![1])
-      const parts = Array.from(row.querySelectorAll('.fu-mini i')).reduce((a, i) => a + Number(/^(\d+)/.exec(i.textContent!)![1]), 0)
-      expect(parts).toBe(total)
+      const c = Array.from(row.querySelectorAll('td')).map((x) => Number(x.textContent!.replace('–', '0')))
+      expect(c.slice(3).reduce((x, y) => x + y, 0)).toBe(c[2])
     }
+    const f = Array.from(document.querySelectorAll('.fu-tbl tfoot td')).map((x) => Number(x.textContent))
+    expect(f.slice(2).reduce((x, y) => x + y, 0)).toBe(f[1])
   })
   it('overview uses ONE server call, and its totals equal the sum of Class detail totals', async () => {
     await boot(admin); await settle()

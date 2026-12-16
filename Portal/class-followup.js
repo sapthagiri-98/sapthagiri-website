@@ -249,10 +249,12 @@
       adminShell(cardsHtml([[sum("all"), "Total students", "tot"]].concat(GROUPS.map(function (g) { return [sum(g[0]), g[1], g[2]]; }))) +
         cardsHtml([[D.dueToday, "Follow-ups due today"], [D.overdue, "Overdue promised payments", D.overdue ? "hot" : ""]]) +
         "<div class='fu-bar'><button class='fu-btn' id='fuDue'>Refresh</button><span class='fu-muted'>Updated " + D.at + " · the six groups add up to Total students</span></div>" +
-        "<div class='fu-cls'>" + o.map(function (c) {
+        "<div class='fu-tw'><table class='fu-tbl'><thead><tr><th>Class</th><th>In-charge</th><th class='n'>Students</th>" + GROUPS.map(function (g) { return "<th class='n'>" + esc(g[1]) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+        o.map(function (c) {
           var t = per[c.code];
-          return "<button class='fu-crow' data-open='" + esc(c.code) + "'><span class='fu-rl'><span class='fu-name'>" + esc(c.label) + "</span><span class='fu-sub'>" + (c.incharge ? esc(c.incharge) : "<span class='bad'>No in-charge assigned</span>") + " · " + t.all + " students</span></span>" +
-            "<span class='fu-mini'>" + GROUPS.filter(function (g) { return t[g[0]]; }).map(function (g) { return "<i class='t-" + g[0] + "'>" + t[g[0]] + " " + g[1].toLowerCase() + "</i>"; }).join("") + "</span></button>"; }).join("") + "</div>");
+          return "<tr class='fu-crow' data-open='" + esc(c.code) + "' tabindex='0'><td><b>" + esc(c.label) + "</b></td><td>" + (c.incharge ? esc(c.incharge) : "<span class='bad'>No in-charge assigned</span>") + "</td><td class='n'><b>" + t.all + "</b></td>" +
+            GROUPS.map(function (g) { return "<td class='n" + (g[0] === "call" && t.call ? " hot" : "") + "'>" + (t[g[0]] || "–") + "</td>"; }).join("") + "</tr>"; }).join("") +
+        "</tbody><tfoot><tr><td colspan='2'>School total</td><td class='n'>" + sum("all") + "</td>" + GROUPS.map(function (g) { return "<td class='n'>" + sum(g[0]) + "</td>"; }).join("") + "</tr></tfoot></table></div>");
       $("fuTab").addEventListener("click", function (e) {
         var b = e.target.closest && e.target.closest("[data-open]"); if (b) { ADMIN_CLASS = b.getAttribute("data-open"); ADMIN_TAB = "class"; STATE.filter = "call"; loadAdmin().catch(function (er) { toast(er.message, false); }); }
         if (e.target.id === "fuDue") { loadAdmin().catch(function (er) { toast(er.message, false); }); }
