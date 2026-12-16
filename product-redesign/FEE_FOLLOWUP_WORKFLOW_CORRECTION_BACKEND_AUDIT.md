@@ -37,3 +37,23 @@ Dates expiring return the student automatically; the ledger decides "met".
 - **D2 – Old contact rows** (REACHED "spoke to parent" 35, REFUSED 1, and "contacted within 30 days" states). With only three categories I propose: dated waits → On hold until the date; everything else unpaid → Need a call. This raises the Need a call count for students contacted recently without a date.
 - **D3 – Return day.** Should a promise/hold date mean "back on that date" (your wording; promises already behave this way in the UI) or "back the day after"? Holds currently return the day after; switching to "on the date" is a small engine change.
 - **Approval** for the backend change above (migration + Edge Function). Without it I can only build the frontend part (items 1–6, 8, 10) and the amount/decision parts would not exist.
+
+---
+## Implementation status (approved: backend additions; D1 keep pending fees in Need a call, D2 dated commitments On hold, D3 return ON the date)
+Implemented on `feature/followup-workflow-correction`. **Nothing has been applied to production** (no migration, no Edge Function deploy, no frontend release).
+
+- Migration `supabase/migrations/20261216_followup_workflow_correction.sql` (additive): `fu_contacts.committed_amount`, new `fu_admin_decisions` (RLS forced, no anon/authenticated access, sequence grant to service_role only).
+- Engine `followup-engine.ts`: `classify()` returns `workflow` (CALL / HOLD / MET / ADMIN) from the ledger, the contact log and the latest administrator decision. Promise and hold dates now return the case ON the date (`>` instead of `>=`). `evaluate()` otherwise unchanged; no fee, allocation or receipt logic touched.
+- Service `followup-service.ts`: `fuLogContact` accepts `committedAmount` and structured notes/reasons (stored in the existing `response` column); new management-only `fuAdminDecide` (two decisions); `fuContactHistory` also returns decisions; every row carries `workflow`; summaries add `call/hold/metLedger/adminQueue`.
+- Frontend: new three-category UI + separate administration queue, teacher form (No answer / Payment commitment / Refer to administration), administrator decision dialogs. `config.js` only gains `fuAdminDecide` in the function routing list.
+- Tests: `followup-workflow.test.ts` (27) + rewritten `followup-ui.test.ts` (26) + existing engine/service suites (all pass). Full suite: 524 pass, 1 pre-existing unrelated failure (`progress-report-marks`, Windows path).
+
+### Deploy order when approved (NOT done)
+1. Apply the migration. 2. Deploy `followup-api`. 3. Release the frontend. Deploying the function before the migration would break the dashboard (it reads `fu_admin_decisions`).
+
+### Behaviour notes
+- **Met** = the ledger: fully paid, or the monthly minimum paid in the review window with no priority fees (study material/miscellaneous) pending and not in the year-end collection month. Otherwise unpaid students stay in Need a call (D1).
+- A student whose payment data needs checking (undated payment etc.) shows under On hold (no call yet) with the reason; there is no extra category.
+- An administration "specify amount" becomes Met when allocated, non-void payments dated on/after the decision date total at least that amount (existing ledger only).
+- Existing active administrator holds (7 live) show as On hold; existing overrides (2 live) keep their meaning (call, or pause). Historical contacts are unchanged: undated REACHED/REFUSED rows count as Need a call, dated ones as On hold until their date.
+- Teachers see the administrator's specified amount and note (it is an instruction to relay); they still never see fee balances.

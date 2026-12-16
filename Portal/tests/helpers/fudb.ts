@@ -2,7 +2,7 @@
 export type Row = Record<string, any>
 export function makeFuDb(seed: Record<string, Row[]> = {}) {
   const tables: Record<string, Row[]> = {}
-  for (const t of ['users','students','student_enrollments','fee_settings','fee_charges','fee_payments','fee_payment_allocations','class_incharge','fu_settings','fu_holds','fu_overrides','fu_contacts','fu_restrictions','audit_logs']) tables[t] = []
+  for (const t of ['users','students','student_enrollments','fee_settings','fee_charges','fee_payments','fee_payment_allocations','class_incharge','fu_settings','fu_holds','fu_overrides','fu_contacts','fu_restrictions','fu_admin_decisions','audit_logs']) tables[t] = []
   for (const [k, v] of Object.entries(seed)) tables[k] = v.map((r) => ({ ...r }))
   const state = { id: 1000, audits: [] as any[], writes: [] as string[], failAudit: false }
   class Q {
@@ -23,7 +23,7 @@ export function makeFuDb(seed: Record<string, Row[]> = {}) {
       const rows = tables[this.t]
       if (this.op !== 'select') state.writes.push(this.op + ':' + this.t)
       if (this.op === 'insert') {
-        const arr = (Array.isArray(this.payload) ? this.payload : [this.payload]).map((p: Row) => ({ id: ++state.id, ...(['fu_holds','fu_overrides'].includes(this.t) ? { active: true } : {}), ...(this.t === 'fu_restrictions' ? { status: 'proposed' } : {}), created_at: new Date(++state.id).toISOString(), proposed_at: new Date(state.id).toISOString(), ...p }))
+        const arr = (Array.isArray(this.payload) ? this.payload : [this.payload]).map((p: Row) => ({ id: ++state.id, ...(['fu_holds','fu_overrides'].includes(this.t) ? { active: true } : {}), ...(this.t === 'fu_restrictions' ? { status: 'proposed' } : {}), created_at: new Date(++state.id).toISOString(), proposed_at: new Date(state.id).toISOString(), set_at: new Date(state.id).toISOString(), decided_at: new Date(state.id).toISOString(), ...p }))
         // unique-index emulation for class_incharge
         if (this.t === 'class_incharge') for (const n of arr) {
           if (n.active && n.is_primary && rows.some((r) => r.active && r.is_primary && r.class_code === n.class_code)) return { data: null, error: { message: 'duplicate key uq_class_incharge_active_primary' } }

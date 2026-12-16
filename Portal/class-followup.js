@@ -3,8 +3,8 @@
    TEACHER mode: the signed-in class in-charge's own class; the server decides the class and returns
    rows with NO amounts. ADMIN mode (Management): all classes, student detail, configuration.
    The page never computes fees. Payment status always comes from followup-api (re-evaluated on every
-   load from the real ledger). The only thing decided here is HOW a row is grouped for the teacher
-   (bucketOf) — a presentation rule built from fields the server already returns.
+   load from the real ledger). The server also decides the state of every student (row.workflow:
+   Need a call / On hold / Payment requirement met / Action pending by administration); this page only displays it.
    Parent phone numbers are never rendered.
    ===================================================================== */
 (function () {
@@ -51,58 +51,29 @@
   }
 
   // ---------------- wording ----------------
-  var OUT = { REACHED: "Spoke to parent", PROMISED: "Payment promised", NO_ANSWER: "No answer", REFUSED: "Parent refused", REFERRED: "Sent to administration", WRONG_NUMBER: "Wrong number", OTHER: "Other" };
-  var ADMIN_ACT = { SET_HOLD: "Hold set", CLEAR_HOLD: "Hold cleared", SET_OVERRIDE: "Override set", CLEAR_OVERRIDE: "Override cleared", PROPOSE_RESTRICTION: "Restriction proposed", RESTRICTION_AUTHORISED: "Restriction authorised", RESTRICTION_REJECTED: "Restriction rejected", RESTRICTION_LIFTED: "Restriction lifted", SAVE_POLICY: "Policy saved", ASSIGN_INCHARGE: "In-charge assigned", REMOVE_INCHARGE: "In-charge removed", LOG_CONTACT: "Follow-up logged", REFER_TO_ADMIN: "Sent to administration" };
+  var OUT = { REACHED: "Spoke to parent", PROMISED: "Payment commitment", NO_ANSWER: "No answer", REFUSED: "Parent refused", REFERRED: "Referred to administration", WRONG_NUMBER: "Wrong number", OTHER: "Other", ADMIN_AMOUNT: "Administration: amount to be paid", ADMIN_HOLD: "Administration: on hold" };
+  var ADMIN_ACT = { ADMIN_DECIDE_AMOUNT: "Decision: amount to be paid", ADMIN_DECIDE_HOLD: "Decision: on hold", SET_HOLD: "Hold set", CLEAR_HOLD: "Hold cleared", SET_OVERRIDE: "Override set", CLEAR_OVERRIDE: "Override cleared", PROPOSE_RESTRICTION: "Restriction proposed", RESTRICTION_AUTHORISED: "Restriction authorised", RESTRICTION_REJECTED: "Restriction rejected", RESTRICTION_LIFTED: "Restriction lifted", SAVE_POLICY: "Policy saved", ASSIGN_INCHARGE: "In-charge assigned", REMOVE_INCHARGE: "In-charge removed", LOG_CONTACT: "Follow-up logged", REFER_TO_ADMIN: "Sent to administration" };
   var OVR_LABEL = { NONE: "No action needed", FOLLOW_UP: "Call parent", PRIORITY_FOLLOW_UP: "Call parent (priority)", REVIEW_LATER: "Wait and review later", REFER_ADMIN: "Send to administration" };
 
-  // ---------------- ONE place that decides where a student belongs ----------------
-  // key: call | wait | done | hold ; tag: "" | verify | referred (admin shows these as their own groups)
-  // Built only from fields the server already returns for teachers (no amounts).
-  function bucketOf(r, t) {
-    t = t || today();
-    var o = { key: "hold", tag: "", tone: "hold", badge: "On hold", line: "", next: "No action needed", dueOn: null, missed: false };
-    var set = function (key, tone, badge, line, next) { o.key = key; o.tone = tone; o.badge = badge; o.line = line; o.next = next; return o; };
-    var ovr = String(r.reason || "").indexOf("Set by administration") === 0;
-    var adminNote = ovr ? String(r.reason).replace(/^Set by administration\.?\s*/, "").trim() : "";
-    var last = r.lastContactOn, out = r.lastContactOutcome, pr = r.promisedOn;
-
-    if (r.requirement === "VERIFY") { o.tag = "verify"; return set("hold", "ver", "Check payment", "The office is checking this payment. Please do not call about fees yet.", "No action needed"); }
-    if (r.requirement === "HOLD") return set("hold", "hold", "On hold", "Follow-up is postponed.", r.holdUntil ? "Review after " + fmtD(r.holdUntil) : "No action needed");
-    if (r.requirement === "MET" && r.action === "NONE") return set("done", "met", "Payment requirement met", "Nothing more to do.", "No action needed");
-    if (!ovr && r.referred && (r.action === "REVIEW_LATER" || r.action === "REFER_ADMIN")) { o.tag = "referred"; return set("wait", "ref", "Sent to administration", "You sent this to administration on " + fmtD(last) + ".", "No call needed"); }
-    if (r.action === "NONE") return set("hold", "hold", "On hold", adminNote || "No follow-up needed at the moment.", "No action needed");
-
-    if (r.action === "REVIEW_LATER") {
-      if (ovr) return set("hold", "hold", "On hold", adminNote || "Follow-up paused by administration.", "No action needed");
-      if (pr && pr <= t && r.requirement !== "MET") { o.dueOn = pr; o.missed = true; return set("call", "call", "Call parent", "Payment not received. Please call the parent again.", "Call parent"); }
-      if (pr && pr > t) { o.dueOn = pr; return set("wait", "wait", "Payment promised", "Parent promised to pay on " + fmtD(pr) + ".", "Check payment on " + fmtD(pr)); }
-      if ((out === "NO_ANSWER" || out === "WRONG_NUMBER") && last) {
-        var due = addDays(last, RETRY_DAYS); o.dueOn = due;
-        if (due <= t) return set("call", "call", "Call parent", "Parent did not answer last time. Please call again.", "Call parent");
-        return set("wait", "wait", "Call on " + fmtD(due), "Parent did not answer on " + fmtD(last) + ".", "Call on " + fmtD(due));
-      }
-      return set("wait", "wait", "Follow-up scheduled", last ? "Parent was contacted on " + fmtD(last) + "." : "A follow-up is already scheduled.", "No call needed yet");
-    }
-    // FOLLOW_UP / PRIORITY_FOLLOW_UP / REFER_ADMIN => the teacher should act today
-    if (ovr) return set("call", "call", "Call parent", "Call the parent." + (adminNote ? " Note from administration: " + adminNote : ""), r.action === "REFER_ADMIN" ? "Send to administration" : "Call parent");
-    if (pr && pr <= t && out === "PROMISED" && r.requirement !== "MET") { o.dueOn = pr; o.missed = true; return set("call", "call", "Call parent", "Payment not received. Please call the parent again.", "Call parent"); }
-    if (r.action === "REFER_ADMIN") return set("call", "call", "Call parent", "Still unpaid after earlier calls. Please send this to administration.", "Send to administration");
-    if (r.requirement === "MET") return set("call", "call", "Call parent", "The monthly minimum is paid, but other dues are pending. A reminder is advised.", "Call parent");
-    return set("call", "call", "Call parent", "Payment pending." + (last ? " Last contact " + fmtD(last) + "." : ""), "Call parent");
-  }
-  // Presentation: every row gets ._b (existing classification, unchanged) and ._p (three-group presentation, see followup-presentation.js).
+  // ---------------- presentation (the server decides the state; see followup-presentation.js) ----------------
   function keyOf(r) { return r._p.group; }
-  function annotate(rows, remarks) { var t = today(); rows.forEach(function (r) { r._b = bucketOf(r, t); r._p = FP.present(r, r._b, t, remarks && remarks[r.studentUuid]); }); return rows; }
+  function annotate(rows, remarks) { var t = today(); rows.forEach(function (r) { r._p = FP.present(r, t, remarks && remarks[r.studentUuid]); }); return rows; }
   function tally(rows) { return FP.tally(rows); }
 
   // ---------------- timeline (used for teacher history and admin student detail) ----------------
   function contactItem(x) {
     var bits = [];
-    if (x.promised_on) bits.push(x.outcome === "PROMISED" ? "Payment promised for " + fmtD(x.promised_on) : "Follow-up on " + fmtD(x.promised_on));
-    if (x.response) bits.push(x.response);
+    if (x.admin_decision) {
+      if (x.outcome === "ADMIN_AMOUNT") bits.push("Amount to be paid: " + money(x.committed_amount));
+      else if (x.promised_on) bits.push("Review on " + fmtD(x.promised_on));
+    } else {
+      if (x.promised_on) bits.push(x.outcome === "PROMISED" ? "Payment date: " + fmtD(x.promised_on) : "Follow-up on " + fmtD(x.promised_on));
+      if (x.committed_amount != null && x.outcome === "PROMISED") bits.push("Committed amount: " + money(x.committed_amount));
+      if (x.response) bits.push(FP.REFER_LABEL[x.response] || FP.COMMIT_LABEL[x.response] || x.response);
+    }
     if (x.remark) bits.push(x.remark);
     if (x.referred && x.outcome !== "REFERRED") bits.push("Sent to administration");
-    return { sort: String(x.created_at || x.contacted_on), date: x.contacted_on, who: x.created_by, title: OUT[x.outcome] || x.outcome, text: bits.join(" · "), admin: false };
+    return { sort: String(x.created_at || x.contacted_on), date: x.contacted_on, who: x.created_by, title: OUT[x.outcome] || x.outcome, text: bits.join(" · "), admin: !!x.admin_decision };
   }
   function timeline(items) {
     if (!items.length) return "<p class='fu-muted'>No follow-ups have been logged yet.</p>";
@@ -113,43 +84,41 @@
   }
 
   // ---------------- student cards ----------------
-  function badge(p) { return "<span class='fu-badge t-" + p.tone + "'>" + esc(p.state) + "</span>" + (p.overdue ? " <span class='fu-od'>OVERDUE</span>" : ""); }
-  function nextLine(p) {
-    if (p.group === "call") return "<div class='fu-next'>Next: <b>" + (p.overdue ? "Call now (overdue)" : p.dueToday ? "Call today" : "Call now") + "</b></div>";
-    if (p.group === "done" || p.nextDate === "Not recorded") return "";
-    return "<div class='fu-next'>" + esc(p.nextLabel) + ": <b>" + esc(p.nextDate) + "</b></div>";
-  }
+  function badge(p) { return "<span class='fu-badge t-" + p.tone + "'>" + esc(p.state) + "</span>" + (p.overdue ? " <span class='fu-od'>OVERDUE</span>" : p.dueToday ? " <span class='fu-od due'>DUE TODAY</span>" : ""); }
+  function nextLine(p) { return p.group === "met" || p.nextDate === "—" || p.nextDate === "None" ? "" : "<div class='fu-next'>" + esc(p.nextLabel) + ": <b>" + esc(p.nextDate) + "</b></div>"; }
   function teacherCard(r) {
     var p = r._p, u = esc(r.studentUuid);
     return "<div class='fu-card g-" + p.group + "'><div class='fu-main'><div class='fu-name'>" + esc(r.name) + "</div><div class='fu-sub'>ID " + esc(r.studentId) + " | " + esc(r.classLabel) + "</div>" +
       "<div>" + badge(p) + "</div><p class='fu-reason'>" + esc(p.why) + "</p>" + (p.extra ? "<p class='fu-extra'>" + esc(p.extra) + "</p>" : "") + nextLine(p) +
       (r.restrictionNote ? "<div class='fu-restrict'>" + esc(r.restrictionNote) + "</div>" : "") + "</div>" +
-      "<div class='fu-act'>" + (p.verifyPending ? "" : "<button class='fu-btn primary' data-a='log' data-u='" + u + "'>Log Follow-up</button>") + "<button class='fu-btn' data-a='hist' data-u='" + u + "'>History</button></div></div>";
+      "<div class='fu-act'>" + (p.verifyPending || p.group === "admin" || p.group === "met" ? "" : "<button class='fu-btn primary' data-a='log' data-u='" + u + "'>Log Follow-up</button>") + "<button class='fu-btn' data-a='hist' data-u='" + u + "'>History</button></div></div>";
   }
   function adminRow(r) {
-    var p = r._p;
-    return "<button class='fu-row g-" + p.group + "' data-a='open' data-u='" + esc(r.studentUuid) + "'><span class='fu-rl'><span class='fu-name'>" + esc(r.name) + "</span><span class='fu-sub'>ID " + esc(r.studentId) + (STATE.showClass ? " | " + esc(r.classLabel) : "") + "</span><span class='fu-why'>" + esc(p.why) + "</span></span><span class='fu-rb'>" + badge(p) + "</span></button>";
+    var p = r._p, why = p.group === "admin" && p.referral ? "Reason: " + p.referral.reason : p.why;
+    return "<button class='fu-row g-" + p.group + "' data-a='open' data-u='" + esc(r.studentUuid) + "'><span class='fu-rl'><span class='fu-name'>" + esc(r.name) + "</span><span class='fu-sub'>ID " + esc(r.studentId) + (STATE.showClass ? " | " + esc(r.classLabel) : "") + "</span><span class='fu-why'>" + esc(why) + "</span></span><span class='fu-rb'>" + badge(p) + "</span></button>";
   }
 
-  // ---------------- filters (three groups + All) ----------------
+  // ---------------- filters: three categories, the administration queue on its own, and All ----------------
   function matches(r) {
     var q = STATE.q.trim().toLowerCase();
     return !q || (r.name + " " + r.studentId).toLowerCase().indexOf(q) >= 0;
   }
   function tilesHtml(c) {
-    var T = [["call", "Call needed", c.call], ["wait", "Waiting / On hold", c.wait], ["done", "Resolved / Admin review", c.done]];
+    var T = [["call", "Need a call", c.call], ["hold", "On hold", c.hold], ["met", "Payment requirement met", c.met]];
     if (c.review) T.push(["review", "Needs review", c.review]);
     return "<div class='fu-tiles'>" + T.map(function (x) {
       return "<button class='fu-tile g-" + x[0] + (STATE.filter === x[0] ? " on" : "") + "' data-f='" + x[0] + "'><b>" + x[2] + "</b><span>" + esc(x[1]) + "</span>" +
         (x[0] === "call" && c.overdue ? "<i class='fu-od'>" + c.overdue + " OVERDUE</i>" : "") + "</button>"; }).join("") + "</div>" +
-      "<div class='fu-allrow'><button class='fu-link" + (STATE.filter === "all" ? " on" : "") + "' data-f='all'>All students (" + c.all + ")</button></div>";
+      "<div class='fu-allrow'><button class='fu-link" + (STATE.filter === "admin" ? " on" : "") + "' data-f='admin'>" + (STATE.admin ? "Action pending by administration" : "Sent to administration") + " (" + c.admin + ")</button>" +
+      "<button class='fu-link" + (STATE.filter === "all" ? " on" : "") + "' data-f='all'>All students (" + c.all + ")</button></div>";
   }
-  var EMPTY = { call: "No calls needed right now.", wait: "Nobody is waiting.", done: "Nothing resolved yet.", review: "Nothing to review.", all: "No students found." };
+  var EMPTY = { call: "No calls needed right now.", hold: "Nobody is on hold.", met: "No student has met the requirement yet.", admin: "Nothing is waiting for administration.", review: "Nothing to review.", all: "No students found." };
   function listHtml() {
     var c = tally(STATE.rows.filter(matches));
     var rows = STATE.rows.filter(function (r) { return matches(r) && (STATE.filter === "all" || keyOf(r) === STATE.filter); });
     if (STATE.filter === "call") rows = rows.filter(function (r) { return r._p.overdue; }).concat(rows.filter(function (r) { return !r._p.overdue; }));   // overdue first
     return tilesHtml(c) + "<div class='fu-bar'><input type='text' id='fuQ' placeholder='Search name or ID' value='" + esc(STATE.q) + "'></div>" +
+      (STATE.filter === "admin" && STATE.admin ? "<p class='fu-muted'>These cases are waiting for an administration decision. Open a student to decide.</p>" : "") +
       (rows.length ? "<div class='fu-list'>" + rows.map(STATE.admin ? adminRow : teacherCard).join("") + "</div>" : "<div class='fu-empty'>" + esc(EMPTY[STATE.filter] || EMPTY.all) + "</div>");
   }
   function wireList(host) {
@@ -172,6 +141,15 @@
     if (act === "open") return openDetail(uuid);
     if (act === "log") return logDlg(r, reload);
     if (act === "hist") return showHistory(r);
+    var decide = async function (payload, msg) { await P.api("fuAdminDecide", [payload]); ACTIVITY_CACHE = null; toast(msg); await reload(); };
+    if (act === "dAmt") return dialog("Specify amount to be paid — " + r.name,
+      "<p class='fu-muted'>The case goes back to Need a call so the teacher can tell the parent. It becomes Payment requirement met only when the fee record shows this amount paid.</p>" +
+      "<label>Amount the parent must pay (₹) *</label><input type='number' id='d1' min='1' step='1' inputmode='numeric'><label>Note for the teacher (optional)</label><textarea id='d2' rows='2' maxlength='450'></textarea>", "Save decision",
+      function (d) { var amt = Number(d.querySelector("#d1").value); if (!amt || amt <= 0) throw new Error("Enter the amount the parent must pay."); return decide({ studentUuid: uuid, decision: "REQUIRE_AMOUNT", amount: amt, note: d.querySelector("#d2").value }, "Decision saved. The teacher will see it under Need a call."); });
+    if (act === "dHold") return dialog("Put on hold — " + r.name,
+      "<p class='fu-muted'>The case returns to Need a call on the review date, unless the fee record shows the requirement is already met.</p>" +
+      "<label>Review date *</label><input type='date' id='d1' min='" + addDays(today(), 1) + "'><label>Note (optional)</label><textarea id='d2' rows='2' maxlength='450'></textarea>", "Save decision",
+      function (d) { var on = d.querySelector("#d1").value; if (!on || on <= today()) throw new Error("Choose a review date after today."); return decide({ studentUuid: uuid, decision: "HOLD", reviewOn: on, note: d.querySelector("#d2").value }, "Case put on hold."); });
     var run = async function (fn, args, msg) { await P.api(fn, args); ACTIVITY_CACHE = null; toast(msg); await reload(); };
     if (act === "hold") return dialog("Set follow-up hold — " + r.name, "<label>Hold until</label><input type='date' id='d1'><label>Reason *</label><input id='d2' maxlength='300'>", "Set hold", function (d) { return run("fuSetHold", [uuid, d.querySelector("#d1").value, d.querySelector("#d2").value], "Hold set."); });
     if (act === "clrhold") return run("fuClearHold", [uuid], "Hold cleared.");
@@ -193,61 +171,44 @@
   async function showHistory(r) {
     var h = await P.api("fuContactHistory", [r.studentUuid]), p = r._p;
     sheet("Follow-up history — " + r.name, "<div class='fu-dsec'>" + badge(p) + "<p class='fu-reason'>" + esc(p.why) + "</p>" + (p.extra ? "<p class='fu-extra'>" + esc(p.extra) + "</p>" : "") +
-      kv("Last contacted", esc(p.lastContact)) + kv("Next follow-up", esc(p.nextDate)) + kv("Sent to administration", p.sentToAdmin ? "Yes" : "No") + "</div>" + timeline(h.map(contactItem)));
+      kv("Last contacted", esc(p.lastContact)) + kv(p.nextLabel, esc(p.nextDate)) + kv("Sent to administration", p.sentToAdmin ? "Yes" : "No") + "</div>" + timeline(h.map(contactItem)));
   }
 
-  // ---- logging a follow-up: three simple choices; each saves with one of the EXISTING five outcomes (REACHED, PROMISED, NO_ANSWER, REFUSED, REFERRED).
-  // Nothing new is stored: "Requirement met" is saved as REACHED + a remark; the student only moves to Resolved when the ledger shows the payment.
-  var LOG_GROUPS = [
-    ["call", "Call needed", "Not reached, or not ready to pay", [["NO_ANSWER", "No answer"], ["REFUSED", "Parent refused"], ["REFERRED", "Send to administration"]]],
-    ["wait", "Waiting / On hold", "Spoke to parent, no call needed yet", [["PROMISED", "Payment promised"], ["REACHED", "Spoke to parent"]]],
-    ["met", "Requirement met", "Parent says the payment is made", [["MET", "Parent says payment is made"]]]
-  ];
-  var MET_REMARK = "Parent says payment has been made.";
+  // ---- logging a follow-up: three outcomes only, each saved with an existing outcome code (NO_ANSWER, PROMISED, REFERRED).
+  // A parent's word is never treated as payment: the student moves to "Payment requirement met" only when the fee record shows it.
+  var NOTE_KEYS = ["PAY_FULL", "PAY_INSTALMENTS", "MORE_TIME", "OTHER"], REASON_KEYS = ["REFUSED_TO_PAY", "WILL_SEE_PRINCIPAL", "CLAIMS_PAID", "STOP_CALLING", "DISPUTES_AMOUNT", "OTHER"];
   function logDlg(r, reload) {
-    var t = today(), g0 = r._p && r._p.group === "wait" ? "wait" : "call", pre = r._b && r._b.next === "Send to administration" ? "REFERRED" : "";
+    var t = today(), tomorrow = addDays(t, 1);
+    var radios = function (name, keys, labels) { return "<div class='fu-opts'>" + keys.map(function (k) { return "<label class='fu-opt'><input type='radio' name='" + name + "' value='" + k + "'><span>" + esc(labels[k]) + "</span></label>"; }).join("") + "</div>"; };
     var d = dialog("Log follow-up — " + r.name,
-      "<p class='fu-muted'>Please use the school's official phone to contact the parent.</p>" +
-      "<div class='fu-seg' id='lgSeg'>" + LOG_GROUPS.map(function (g) { return "<button type='button' class='fu-segb" + (g[0] === g0 ? " on" : "") + "' data-g='" + g[0] + "'><b>" + esc(g[1]) + "</b><span>" + esc(g[2]) + "</span></button>"; }).join("") + "</div>" +
-      LOG_GROUPS.map(function (g) {
-        return "<div class='fu-opts lg-grp' data-grp='" + g[0] + "'" + (g[0] === g0 ? "" : " hidden") + ">" + g[3].map(function (o) { return "<label class='fu-opt'><input type='radio' name='oc' value='" + o[0] + "'" + (o[0] === pre ? " checked" : "") + "><span>" + esc(o[1]) + "</span></label>"; }).join("") + "</div>";
-      }).join("") +
-      "<div id='lgDate' hidden><label class='fu-q' id='lgDl'>Promised payment date</label><input type='date' id='lgD' min='" + t + "' value=''>" +
-      "<div class='fu-quick'><button type='button' class='fu-btn' data-add='3'>3 days</button><button type='button' class='fu-btn' data-add='7'>1 week</button><button type='button' class='fu-btn' data-add='14'>2 weeks</button></div></div>" +
-      "<label id='lgRef' class='fu-chk' hidden><input type='checkbox' id='lgR'> Also send to administration</label>" +
-      "<p id='lgNa' class='fu-muted' hidden>You will be reminded to call again in " + RETRY_DAYS + " days.</p>" +
-      "<p id='lgMet' class='fu-muted' hidden>This saves a note only. The student moves to Resolved when the office records the payment.</p>" +
-      "<label class='fu-q'>Remarks (optional)</label><textarea id='lgN' rows='2' maxlength='450' placeholder='What did the parent say?'></textarea>", "Save",
+      "<p class='fu-muted'>Please use the school's official phone to contact the parent. What happened?</p>" +
+      "<div class='fu-opts' id='lgOut'>" +
+      "<label class='fu-opt'><input type='radio' name='oc' value='NO_ANSWER'><span>No answer</span></label>" +
+      "<label class='fu-opt'><input type='radio' name='oc' value='PROMISED'><span>Payment commitment</span></label>" +
+      "<label class='fu-opt'><input type='radio' name='oc' value='REFERRED'><span>Refer to administration</span></label></div>" +
+      "<div id='lgNa' hidden><p class='fu-muted'>The student stays in Need a call. You will be reminded to call again in " + RETRY_DAYS + " days.</p></div>" +
+      "<div id='lgPr' hidden><label class='fu-q'>Payment date *</label><input type='date' id='lgD' min='" + tomorrow + "' value=''>" +
+      "<div class='fu-quick'><button type='button' class='fu-btn' data-add='3'>3 days</button><button type='button' class='fu-btn' data-add='7'>1 week</button><button type='button' class='fu-btn' data-add='14'>2 weeks</button></div>" +
+      "<label class='fu-q'>Committed amount, if the parent said (optional)</label><input type='number' id='lgAmt' min='1' step='1' inputmode='numeric' placeholder='₹'>" +
+      "<label class='fu-q'>What did the parent say? (optional)</label>" + radios("cn", NOTE_KEYS, FP.COMMIT_LABEL) + "</div>" +
+      "<div id='lgRf' hidden><label class='fu-q'>Why are you referring this case? *</label>" + radios("rr", REASON_KEYS, FP.REFER_LABEL) + "</div>" +
+      "<label class='fu-q'>Remarks (optional)</label><textarea id='lgN' rows='2' maxlength='450' placeholder='Anything else the administrator or the next caller should know'></textarea>", "Save",
       async function (dd) {
         var oc = dd.querySelector("input[name=oc]:checked"); if (!oc) throw new Error("Please choose what happened.");
-        var note = dd.querySelector("#lgN").value.trim(), p = { studentUuid: r.studentUuid, outcome: oc.value, remark: note };
-        if (oc.value === "MET") { p.outcome = "REACHED"; p.remark = (MET_REMARK + (note ? " " + note : "")).slice(0, 500); }
-        if (oc.value === "PROMISED") { p.promisedOn = dd.querySelector("#lgD").value; if (!p.promisedOn || p.promisedOn < t) throw new Error("Please choose a payment date from today onwards."); }
-        if (oc.value === "REACHED") { var fd = dd.querySelector("#lgD").value; if (fd) { if (fd < t) throw new Error("Please choose a follow-up date from today onwards."); p.promisedOn = fd; } }
-        if (oc.value === "REFUSED" && dd.querySelector("#lgR").checked) p.referred = true;
+        var p = { studentUuid: r.studentUuid, outcome: oc.value, remark: dd.querySelector("#lgN").value.trim() };
+        if (oc.value === "PROMISED") {
+          p.promisedOn = dd.querySelector("#lgD").value; if (!p.promisedOn || p.promisedOn < tomorrow) throw new Error("Please choose a payment date after today.");
+          var amt = dd.querySelector("#lgAmt").value; if (amt !== "") { if (!(Number(amt) > 0)) throw new Error("The committed amount must be more than zero."); p.committedAmount = Number(amt); }
+          var cn = dd.querySelector("input[name=cn]:checked"); if (cn) p.response = cn.value;
+        }
+        if (oc.value === "REFERRED") { var rr = dd.querySelector("input[name=rr]:checked"); if (!rr) throw new Error("Please choose the reason for referring this case."); p.response = rr.value; }
         await P.api("fuLogContact", [p]); toast("Saved."); await reload();
       });
     var sync = function () {
       var c = d.querySelector("input[name=oc]:checked"), v = c ? c.value : "";
-      d.querySelector("#lgDate").hidden = v !== "PROMISED" && v !== "REACHED"; d.querySelector("#lgRef").hidden = v !== "REFUSED"; d.querySelector("#lgNa").hidden = v !== "NO_ANSWER"; d.querySelector("#lgMet").hidden = v !== "MET";
-      d.querySelector("#lgDl").textContent = v === "REACHED" ? "Follow-up date (optional)" : "Promised payment date";
-      var dd = d.querySelector("#lgD");
-      if (v === "PROMISED" && !dd.value) { dd.value = addDays(t, 3); d._auto = true; }
-      if (v === "REACHED" && d._auto) { dd.value = ""; d._auto = false; }   // never send a date the teacher did not choose
+      d.querySelector("#lgNa").hidden = v !== "NO_ANSWER"; d.querySelector("#lgPr").hidden = v !== "PROMISED"; d.querySelector("#lgRf").hidden = v !== "REFERRED";
     };
-    var showGroup = function (g) {
-      d.querySelectorAll(".fu-segb").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-g") === g); });
-      d.querySelectorAll(".lg-grp").forEach(function (x) { x.hidden = x.getAttribute("data-grp") !== g; });
-      var chk = d.querySelector("input[name=oc]:checked");
-      if (chk && chk.closest(".lg-grp").hidden) chk.checked = false;
-      if (g === "met") d.querySelector("input[value=MET]").checked = true;
-      sync();
-    };
-    d.addEventListener("click", function (e) {
-      var sb = e.target.closest && e.target.closest("[data-g]"); if (sb) showGroup(sb.getAttribute("data-g"));
-      var ad = e.target.closest && e.target.closest("[data-add]"); if (ad) { d.querySelector("#lgD").value = addDays(t, +ad.getAttribute("data-add")); d._auto = false; }
-    });
-    d.addEventListener("input", function (e) { if (e.target.id === "lgD") d._auto = false; });
+    d.addEventListener("click", function (e) { var ad = e.target.closest && e.target.closest("[data-add]"); if (ad) d.querySelector("#lgD").value = addDays(t, +ad.getAttribute("data-add")); });
     d.addEventListener("change", sync); sync();
   }
 
@@ -275,32 +236,36 @@
   async function loadAdmin() {
     STATE.admin = true;
     if (ADMIN_TAB === "overview") {
-      var o = await P.api("fuAdminOverview", []);   // one call: compact per-student rows for every class, grouped below by the same presentation mapping as Class detail
-      var t0 = today(), per = {};
+      var o = await P.api("fuAdminOverview", []);   // one call: compact per-student rows for every class (each row carries the server's workflow state)
+      var per = {};
       o.forEach(function (c) { per[c.code] = tally(annotate(c.rows || [])); });
       var T = FP.merge(CLASSES.map(function (c) { return per[c] || FP.tally([]); }));
-      var ok = T.call + T.wait + T.done + T.review === T.all;
+      var ok = T.call + T.hold + T.met + T.admin + T.review === T.all;
       var rowsOrdered = o.slice(); if (STATE.ovSort === "calls") rowsOrdered.sort(function (x, y) { return per[y.code].call - per[x.code].call; });
-      var numBtn = function (code, g, n, cls, extra) { return "<td class='n " + (cls || "") + "'><button class='fu-num' data-open='" + esc(code) + "' data-g='" + g + "' aria-label='" + esc(String(n)) + " students'>" + n + "</button>" + (extra || "") + "</td>"; };
+      var cell = function (code, g, n, label, extra) { return "<td class='n g-" + g + "' data-label='" + esc(label) + "'><button class='fu-num' data-open='" + esc(code) + "' data-g='" + g + "' aria-label='" + n + " students'>" + n + "</button>" + (extra || "") + "</td>"; };
       var maxCall = Math.max.apply(null, CLASSES.map(function (c) { return (per[c] || {}).call || 0; }).concat([1]));
+      var callCell = function (code, q, bar) {
+        return "<td class='n g-call' data-label='Need a call'><span class='fu-cc'><button class='fu-num hot' data-open='" + esc(code) + "' data-g='call'>" + q.call + "</button><span class='fu-odslot'>" + (q.overdue ? "<em class='fu-od'>" + q.overdue + " overdue</em>" : "") + "</span><span class='fu-bar2'" + (bar ? "" : " style='visibility:hidden'") + ">" + (bar && q.call ? "<i style='width:" + Math.round(q.call / maxCall * 100) + "%'></i>" : "") + "</span></span></td>";
+      };
       adminShell(
         "<div class='fu-sum'>" +
         "<div class='fu-sc tot'><b>" + T.all + "</b><span>Total students</span></div>" +
-        "<button class='fu-sc g-call' data-open='ALL' data-g='call'><b>" + T.call + "</b><span>Call needed</span><i>" + (T.overdue ? "<em class='fu-od'>" + T.overdue + " OVERDUE</em> " : "") + (T.dueToday ? T.dueToday + " due today" : "") + "</i></button>" +
-        "<button class='fu-sc g-wait' data-open='ALL' data-g='wait'><b>" + T.wait + "</b><span>Waiting / On hold</span><i>" + (T.hold ? T.hold + " on hold" : "&nbsp;") + "</i></button>" +
-        "<button class='fu-sc g-done' data-open='ALL' data-g='done'><b>" + T.done + "</b><span>Resolved / Admin review</span><i>" + T.met + " requirement met · " + T.referred + " sent to administration · " + T.verify + " awaiting verification</i></button></div>" +
+        "<button class='fu-sc g-call' data-open='ALL' data-g='call'><b>" + T.call + "</b><span>Need a call</span><i>" + (T.overdue ? "<em class='fu-od'>" + T.overdue + " OVERDUE</em> " : "") + (T.dueToday ? T.dueToday + " due today" : "&nbsp;") + "</i></button>" +
+        "<button class='fu-sc g-hold' data-open='ALL' data-g='hold'><b>" + T.hold + "</b><span>On hold</span><i>No immediate action</i></button>" +
+        "<button class='fu-sc g-met' data-open='ALL' data-g='met'><b>" + T.met + "</b><span>Payment requirement met</span><i>From the fee ledger</i></button>" +
+        "<button class='fu-sc g-admin' data-open='ALL' data-g='admin'><b>" + T.admin + "</b><span>Action pending by administration</span><i>Separate queue · needs a decision</i></button></div>" +
         "<div class='fu-bar'><button class='fu-btn' id='fuDue'>Refresh</button><button class='fu-btn' id='fuSort'>" + (STATE.ovSort === "calls" ? "Sorted by most calls" : "Sort by most calls") + "</button><span class='fu-muted'>Updated " + new Date().toTimeString().slice(0, 5) + " · " +
-        (ok ? "✓ " + T.call + " + " + T.wait + " + " + T.done + (T.review ? " + " + T.review : "") + " = " + T.all + " students" : "<b class='bad'>Groups do not add up to the total (" + (T.call + T.wait + T.done + T.review) + " ≠ " + T.all + ") — please report this.</b>") + "</span></div>" +
-        "<div class='fu-tw'><table class='fu-tbl'><thead><tr><th>Class</th><th>In-charge</th><th class='n'>Students</th><th class='n g-call'>Call needed</th><th class='n g-wait'>Waiting / On hold</th><th class='n g-done'>Resolved / Admin review</th></tr></thead><tbody>" +
+        (ok ? "✓ " + T.call + " + " + T.hold + " + " + T.met + " + " + T.admin + (T.review ? " + " + T.review : "") + " = " + T.all + " students" : "<b class='bad'>Categories do not add up to the total (" + (T.call + T.hold + T.met + T.admin + T.review) + " ≠ " + T.all + ") — please report this.</b>") + "</span></div>" +
+        "<div class='fu-tw'><table class='fu-tbl'><thead><tr><th>Class</th><th>In-charge</th><th class='n'>Students</th><th class='n g-call'>Need a call</th><th class='n g-hold'>On hold</th><th class='n g-met'>Payment requirement met</th><th class='n g-admin'>Pending administration</th></tr></thead><tbody>" +
         rowsOrdered.map(function (c) {
           var q = per[c.code];
           return "<tr class='fu-trow'><td data-label='Class'><button class='fu-cname' data-open='" + esc(c.code) + "' data-g='all'>" + esc(c.label) + "</button></td><td data-label='In-charge'>" + (c.incharge ? esc(c.incharge) : "<span class='bad'>No in-charge assigned</span>") + "</td>" +
-            "<td class='n' data-label='Students'><b>" + q.all + "</b></td>" +
-            "<td class='n g-call' data-label='Call needed'><span class='fu-cc'><button class='fu-num hot' data-open='" + esc(c.code) + "' data-g='call'>" + q.call + "</button><span class='fu-odslot'>" + (q.overdue ? "<em class='fu-od'>" + q.overdue + " overdue</em>" : "") + "</span><span class='fu-bar2'>" + (q.call ? "<i style='width:" + Math.round(q.call / maxCall * 100) + "%'></i>" : "") + "</span></span></td>" +
-            numBtn(c.code, "wait", q.wait, "g-wait").replace("<td class='n g-wait'", "<td data-label='Waiting / On hold' class='n g-wait'") +
-            numBtn(c.code, "done", q.done, "g-done").replace("<td class='n g-done'", "<td data-label='Resolved / Admin review' class='n g-done'") + "</tr>"; }).join("") +
-        "</tbody><tfoot><tr><td colspan='2'>School total</td><td class='n'>" + T.all + "</td><td class='n g-call'><span class='fu-cc'><button class='fu-num hot' data-open='ALL' data-g='call'>" + T.call + "</button><span class='fu-odslot'>" + (T.overdue ? "<em class='fu-od'>" + T.overdue + " overdue</em>" : "") + "</span><span class='fu-bar2' style='visibility:hidden'></span></span></td><td class='n g-wait'><button class='fu-num' data-open='ALL' data-g='wait'>" + T.wait + "</button></td><td class='n g-done'><button class='fu-num' data-open='ALL' data-g='done'>" + T.done + "</button></td></tr></tfoot></table></div>" +
-        (T.review ? "<p class='fu-muted'><b>" + T.review + "</b> student(s) have a stored state this page does not recognise. They are not counted in the three groups above; open a class and choose “Needs review”.</p>" : ""));
+            "<td class='n' data-label='Students'><b>" + q.all + "</b></td>" + callCell(c.code, q, true) +
+            cell(c.code, "hold", q.hold, "On hold") + cell(c.code, "met", q.met, "Payment requirement met") + cell(c.code, "admin", q.admin, "Pending administration") + "</tr>"; }).join("") +
+        "</tbody><tfoot><tr><td colspan='2'>School total</td><td class='n'>" + T.all + "</td>" + callCell("ALL", T, false) +
+        cell("ALL", "hold", T.hold, "On hold") + cell("ALL", "met", T.met, "Payment requirement met") + cell("ALL", "admin", T.admin, "Pending administration") + "</tr></tfoot></table></div>" +
+        "<p class='fu-muted'>“Action pending by administration” is a separate queue, not a finished state. Students there are waiting for an administration decision.</p>" +
+        (T.review ? "<p class='fu-muted'><b>" + T.review + "</b> student(s) have a state this page does not recognise. They are not counted in the groups above.</p>" : ""));
       $("fuTab").addEventListener("click", function (e) {
         var b = e.target.closest && e.target.closest("[data-open]");
         if (b) { ADMIN_CLASS = b.getAttribute("data-open"); ADMIN_TAB = "class"; STATE.filter = b.getAttribute("data-g") || "call"; STATE.q = ""; loadAdmin().catch(function (er) { toast(er.message, false); }); return; }
@@ -332,15 +297,21 @@
   function kv(k, v) { return "<div class='fu-kv'><span>" + esc(k) + "</span><b>" + v + "</b></div>"; }
   async function openDetail(uuid) {
     var r = rowOf(uuid); if (!r) return; STATE.detail = uuid;
-    var a = r.admin || {}, p = r._p, yn = function (v) { return v ? "Yes" : "No"; };
+    var a = r.admin || {}, p = r._p, yn = function (v) { return v ? "Yes" : "No"; }, queue = p.group === "admin";
     var incharge = (STATE.inchargeBy && STATE.inchargeBy[r.classLabel]) || STATE.incharge;
     var req = r.requirement === "MET" ? "Met" : r.requirement === "NOT_MET" ? "Not met" : r.requirement === "VERIFY" ? "Needs checking" : "On hold";
+    var dec = a.decision;
     var body = "<div class='fu-dsec'><div class='fu-name big'>" + esc(r.name) + "</div><div class='fu-sub'>ID " + esc(r.studentId) + " | " + esc(r.classLabel) + "</div>" + kv("In-charge teacher", incharge ? esc(incharge) : "Not assigned") + "</div>" +
-      "<div class='fu-dsec g-" + p.group + "'><h4>Current situation</h4><div class='fu-sit'>" + badge(p) + (p.state !== p.groupLabel && p.state !== "Call needed" ? "<span class='fu-muted'>Group: " + esc(p.groupLabel) + "</span>" : "") + "</div>" +
+      "<div class='fu-dsec g-" + p.group + "'><h4>Current situation</h4><div class='fu-sit'>" + badge(p) + "</div>" +
       "<h4 class='fu-h4b'>Why is the student here?</h4><p class='fu-reason'>" + esc(p.why) + "</p>" + (p.extra ? "<p class='fu-extra'>" + esc(p.extra) + "</p>" : "") + "</div>" +
+      (queue ? "<div class='fu-dsec g-admin'><h4>Referral from the teacher</h4>" + kv("Sent on", esc(p.referral ? p.referral.on : "")) + kv("Reason", esc(p.referral ? p.referral.reason : "Not recorded")) + kv("Teacher's remarks", "<span id='fuLastRemark'>Loading…</span>") +
+        "<h4 class='fu-h4b'>Your decision</h4><div class='fu-act wrap'><button class='fu-btn primary' data-a='dAmt' data-u='" + esc(r.studentUuid) + "'>Specify amount to be paid</button><button class='fu-btn' data-a='dHold' data-u='" + esc(r.studentUuid) + "'>On hold</button></div>" +
+        "<p class='fu-muted'>Specify amount: the case returns to Need a call so the teacher can tell the parent. On hold: it returns to Need a call on the review date.</p></div>" : "") +
       "<div class='fu-dsec'><h4>Contact history and next step</h4>" +
-      kv("Last contacted", esc(p.lastContact)) + kv("Last remark", "<span id='fuLastRemark'>Loading…</span>") +
+      kv("Last contacted", esc(p.lastContact)) + (queue ? "" : kv("Last remark", "<span id='fuLastRemark'>Loading…</span>")) +
       kv(p.nextLabel, esc(p.nextDate)) + kv("Call needed now", p.callNow ? (p.overdue ? "Yes — overdue" : "Yes") : "No") +
+      (p.commit ? kv("Payment commitment", esc((p.commit.date || "") + (p.commit.amount != null ? " · " + money(p.commit.amount) : "") + (p.commit.note ? " · " + p.commit.note : ""))) : "") +
+      (dec ? kv("Administration decision", esc(dec.decision === "HOLD" ? "On hold until " + fmtD(dec.reviewOn) : "Amount to be paid " + money(dec.amount)) + (dec.note ? " — " + esc(dec.note) : "") + " (" + esc(dec.decidedBy) + ")") : "") +
       kv("Sent to administration", yn(p.sentToAdmin)) + kv("Verification pending", yn(p.verifyPending)) +
       (a.hold ? kv("On hold until", esc(fmtD(a.hold.until)) + " — " + esc(a.hold.reason)) : "") +
       (a.override ? kv("Administration override", esc(OVR_LABEL[a.override.action] || a.override.action) + " — " + esc(a.override.reason)) : "") +
@@ -348,20 +319,20 @@
       "<div class='fu-dsec'><h4>Payment summary</h4>" + kv("Payment requirement", esc(req)) + kv("Monthly minimum", money(a.minimum)) + kv("Paid in review period", money(a.paidInWindow)) + kv("Total outstanding", money(a.outstanding)) + kv("Last payment", r.lastPaymentDate ? esc(fmtD(r.lastPaymentDate)) : "None") +
       "<details><summary>Detailed calculation</summary>" + kv("Priority fees pending", money(a.priorityBalance)) + kv("Deferrable fees pending", money(a.deferrableBalance)) +
       Object.keys(a.byCode || {}).map(function (k) { return kv(k, money(a.byCode[k])); }).join("") + "</details>" +
-      "<details><summary>Technical detail (internal)</summary>" + kv("Stored requirement / action", esc(r.requirement) + " / " + esc(r.action)) + (a.reasonCode ? kv("Rule applied", esc(a.reasonCode)) : "") + "</details></div>" +
-      "<div class='fu-dsec'><h4>Administration actions</h4><div class='fu-act wrap'>" + adminBtns(r) + "</div><p class='fu-muted'>Restrictions need administrator approval. Nothing is applied automatically.</p></div>" +
+      "<details><summary>Technical detail (internal)</summary>" + kv("Stored requirement / action", esc(r.requirement) + " / " + esc(r.action)) + (a.reasonCode ? kv("Rule applied", esc(a.reasonCode)) : "") + kv("Workflow code", esc(p.code)) + "</details></div>" +
+      "<div class='fu-dsec'><details><summary><b>More administration actions</b> (hold, override, restriction)</summary><div class='fu-act wrap'>" + adminBtns(r) + "</div><p class='fu-muted'>Restrictions need administrator approval. Nothing is applied automatically.</p></details></div>" +
       "<div class='fu-dsec'><h4>Follow-up history</h4><div id='fuHist'><p class='fu-muted'>Loading…</p></div></div>";
     var s = sheet("Student details", body);
     s.querySelector(".fu-sb").addEventListener("click", function (e) { var bt = e.target.closest && e.target.closest("[data-a]"); if (bt) rowAction(bt.getAttribute("data-a"), bt); });
     try {
       var h = await P.api("fuContactHistory", [uuid]);
       var items = h.map(contactItem);
-      var lr = $("fuLastRemark"); if (lr && STATE.detail === uuid) lr.textContent = (h[0] && h[0].remark) ? h[0].remark : "Not recorded";
+      var lr = $("fuLastRemark"), lastC = h.filter(function (x) { return !x.admin_decision; })[0]; if (lr && STATE.detail === uuid) lr.textContent = (lastC && lastC.remark) ? lastC.remark : "Not recorded";
       try {
         if (!ACTIVITY_CACHE || Date.now() - ACTIVITY_CACHE.at > 60000) { ACTIVITY_CACHE = await P.api("fuAdminActivity", []); ACTIVITY_CACHE.at = Date.now(); }
         var rid = a.restriction && String(a.restriction.id);
         ACTIVITY_CACHE.audit.forEach(function (x) {
-          if (!ADMIN_ACT[x.action] || x.action === "LOG_CONTACT" || x.action === "REFER_TO_ADMIN") return;
+          if (!ADMIN_ACT[x.action] || x.action === "LOG_CONTACT" || x.action === "REFER_TO_ADMIN" || /^ADMIN_DECIDE_/.test(x.action)) return;
           var nv = x.new_value || {};
           if (nv.student !== uuid && !(rid && /^RESTRICTION_/.test(x.action) && String(x.entity_id) === rid)) return;
           items.push({ sort: String(x.ts), date: String(x.ts).slice(0, 10), who: x.user_name, title: "Administration: " + ADMIN_ACT[x.action], text: [nv.reason, nv.why, nv.until ? "until " + fmtD(nv.until) : ""].filter(Boolean).join(" · "), admin: true });
@@ -425,6 +396,6 @@
       if (document.visibilityState === "visible" && ME && !ME.isAdmin && ME.classCode && Date.now() - STATE.loadedAt > 10 * 60000) loadTeacher().catch(function () {});
     });
   }
-  window.__fuBucketOf = bucketOf; window.__fuPresent = function (r) { return annotate([r])[0]._p; };
+  window.__fuPresent = function (r) { return annotate([r])[0]._p; };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

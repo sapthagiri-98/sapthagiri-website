@@ -9,7 +9,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { makeFuDb } from '../Portal/tests/helpers/fudb'
 import { createFollowupService } from '../supabase/functions/followup-api/followup-service'
-import { synthetic, TODAY } from './followup-dev-server'
+import { synthetic, TODAY } from './followup-synthetic'
 
 const PORTAL = path.resolve(__dirname, '../Portal')
 const PORT = Number(process.env.PORT || 8790)
