@@ -83,4 +83,4 @@ export function start(port = 8790) {
   srv.listen(port, () => console.log('Fee follow-up synthetic harness on http://localhost:' + port + '/?as=admin|teacher   (writes: ' + T.state.writes.length + ')'))
   return { srv, T, svc }
 }
-start(Number(process.env.PORT || 8790))
+if (process.argv.some(a => a.includes('followup-dev-server'))) start(Number(process.env.PORT || 8790))
