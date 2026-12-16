@@ -124,3 +124,45 @@ F. History timeline    unchanged
 1. **"Requirement met" for teachers.** Without a backend change it can only be a note; the student stays in "Call needed/Waiting" until the ledger shows payment. Is that acceptable, or do you want a backend change later (separate approval)?
 2. **Overdue-by-promise wording**: show these inside "Call needed" with a red "Overdue" tag (my recommendation), or as a separate highlighted count?
 3. **Live access** for the before/after screenshots: screenshots from you, or attach your computer to the session?
+
+---
+
+# Addendum — live application inspection (completed 16 Dec 2026, read-only)
+
+Inspected `https://sapthagirischool.in/Portal/` signed in as the administrator (Admin tab) and as Santosh (Staff tab → "Santosh (Teacher)"), in a headless Chromium at 1366×850 and 390×844. Only logging in/out, navigation, opening student details/history, expanding "Detailed calculation", and *opening and then cancelling* the teacher's Log Follow-up dialog were done. **No Save, Hold, Override, Restriction, or any other mutating control was used**; after cancelling, Santosh's student history still showed only the existing record. No credentials were written to any file. Both sessions were logged out.
+
+Screenshots (contain student names, so they are **not committed**; local files only): `product-redesign/screenshots/before/`
+1. Admin desktop dashboard — `admin-desktop-overview.png` (also `admin-desktop-class-detail.png`)
+2. Admin mobile dashboard — `admin-mobile-overview.png`
+3. Admin student details — `admin-desktop-student-details.png`, `admin-mobile-student-details.png`
+4. Teacher mobile dashboard — `teacher-mobile-dashboard.png`, `teacher-mobile-student-list.png`
+5. Teacher student details — `teacher-mobile-student-history.png` (teachers have no separate details screen: the card plus "History")
+6. Teacher follow-up entry — `teacher-mobile-log-entry.png`
+
+## Observed behaviour
+
+**Admin, desktop.** Overview is the version I deployed: 194 total students; 89 need a call, 21 follow-up scheduled, 57 payment requirement met, 15 on hold / no action, 12 sent to administration, 0 awaiting verification — **sum = 194, reconciles**. 0 due today, 8 overdue promised payments. The class table (13 rows + School total) is wider than the content column: the right-hand columns ("Sent to administration", "Awaiting verification") are cut off and need sideways scrolling, so the table *still has the seven-column problem you described*. Class 10's in-charge is Santosh.
+
+**Admin, mobile (390 px).** Six cards stack in 2 columns (awkward: a lone "Awaiting verification" card, then a wide due/overdue row). The table is **1118 px wide inside a 360 px box** — roughly three screens of sideways scrolling, so on a phone only Class / In-charge / Students / Need a call are visible. The portal's fixed bottom navigation bar overlaps the table when scrolled (captured mid-table).
+
+**Admin student details (live, Class 4 example).** Current status badge "Call parent"; text "Call the parent. Note from administration: …"; Payment requirement Not met; Next action Call parent; Sent to administration No; Override "Call parent — <admin reason>". Payment summary shows monthly minimum, paid in review period, total outstanding, last payment; "Detailed calculation" expands to per-fee-type balances and "Rule applied: ADMIN_OVERRIDE". History timeline lists the administrator override (16 Dec), a **"Payment promised · 8 Dec — payment promised for 8 Jan 2027"** and a "Spoke to parent · 1 Dec — Follow-up on 8 Dec" entry. On mobile the panel is ~1,126 px tall (≈1.3 screens).
+
+**Important live finding (differs from my source-code assumptions).** This student has a promised payment date of **8 Jan 2027** (three weeks ahead) but is classified **Call needed** because an **administrator override (FOLLOW_UP)** is active. Overrides outrank dates in the engine. The new Waiting/On-hold rule "a far-future date is never Call needed" therefore must not hide overrides: the design will show **"Call needed — administration asked for a call"** with the promised date displayed beside it. There are 2 active overrides school-wide, so this is rare but real. Admin override text and dates are shown verbatim.
+
+**Teacher, mobile (Santosh, Class 10).** Header "My Class – Fee Follow-up" + class badge; four stat tiles: 16 total, 0 need a call, 8 payment completed, 6 follow-up scheduled; chip filters Call Today 0 / Waiting 6 / Completed 8 / On Hold 2 / All 16 (the last chip is cut off on a 390 px screen). Default filter is "Call Today" → empty "No calls needed today". Cards show name, ID, a status pill ("Payment promised", "Sent to administration", "Follow-up scheduled"), a one-line reason with the actual date ("Parent promised to pay on 20 Dec."), "Next action: Check payment on 20 Dec", and two big buttons (Log Follow-up, History). History shows e.g. "14 Dec · Payment promised · Santosh — Payment promised for 20 Dec". Counts reconcile with the admin table (admin Class 10: 4 scheduled + 2 sent to admin = the teacher's 6 "Waiting"; 8 met; 2 hold; 16 total).
+
+**Teacher entry dialog (opened, not saved).** Five radio options — Spoke to parent, Payment promised, No answer, Parent refused, Refer to administration — plus "Also send to administration" checkbox, optional note, Cancel/Save. Date field appears only for "Payment promised". Matches the source.
+
+**Visibility check (read-only API call as Santosh).** Teacher `fuMyClass` response has 18 fields per student and **no `admin` object and no amounts** (no minimum/outstanding/paid/₹/amount anywhere) ✔. **Observation to report, not change:** the response *does* include each student's `phone` number even though the page never displays it. It's a backend response field, so out of scope for this frontend-only work; recommend a separate, approved backend change to drop it from the teacher payload.
+
+**Other observations.**
+- Live class lists in the teacher view are not the cause of confusion; the confusion comes from the admin table width and the student panel's wording (several different words for the same situation: "Follow-up scheduled", "Payment promised", "Next action: No call needed yet").
+- The admin class-detail view uses the same wording and chips as before (Call Today / Waiting / Completed / On Hold / Check payment / Sent to admin / All).
+- Console showed no errors during inspection.
+
+## Effect on the design (changes to Stage 2)
+1. Overrides are shown as a distinct reason inside **Call needed** (not hidden by far-future dates).
+2. Admin Overview becomes a 6-column table → **4 columns of numbers** (Students, Call needed, Waiting/On hold, Completed/Processing) with a mobile card layout instead of sideways scrolling; summary cards reduced to 4.
+3. Teacher chips reduced to three (Call needed / Waiting / Completed) so nothing is cut off at 390 px.
+4. Student panel compressed so the key answer (situation, why, dates) fits on the first mobile screen; payment detail collapsed.
+5. Questions 1 and 2 of the design remain open (teacher "Requirement met" is a note only unless a backend change is approved; overdue shown as a tag inside Call needed).
