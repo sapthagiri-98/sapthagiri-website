@@ -185,7 +185,7 @@ describe('administration', () => {
     const groups = ['Need a call', 'Follow-up scheduled', 'Payment requirement met', 'On hold / no action', 'Sent to administration', 'Awaiting verification']
     expect(n('Total students')).toBeGreaterThan(0)
     expect(groups.reduce((a, g) => a + n(g), 0)).toBe(n('Total students'))
-    for (const row of Array.from(document.querySelectorAll('.fu-crow'))) {
+    for (const row of Array.from(document.querySelectorAll('.fu-trow'))) {
       const c = Array.from(row.querySelectorAll('td')).map((x) => Number(x.textContent!.replace('–', '0')))
       expect(c.slice(3).reduce((x, y) => x + y, 0)).toBe(c[2])
     }
