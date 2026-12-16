@@ -1,131 +1,110 @@
 /* =====================================================================
-   followup-presentation.js — PRESENTATION MAPPING ONLY (no network, no storage, no fee maths).
+   followup-presentation.js — PRESENTATION ONLY (no network, no storage, no fee maths).
 
-   Translates what the server already returns for each student (requirement, action, referred, last contact,
-   promised date, hold date, admin override marker) into THREE display groups:
+   The server (followup-api) decides, on every load and from the real fee ledger, which of four states a student is in
+   (row.workflow.group). This file only turns that into wording:
 
-       call  = "Call needed"
-       wait  = "Waiting / On hold"
-       done  = "Resolved / Administrative review"
-       review= "Needs review"   (only if a stored combination is not recognised — never guessed)
+       call  = Need a call                         (teacher action pending)
+       hold  = On hold                             (no immediate action until the shown date)
+       met   = Payment requirement met             (decided by the fee ledger; a teacher can never set it)
+       admin = Action pending by administration    (separate queue — NOT a resolved state)
 
-   The stored values are never changed and always remain available (the detail panel shows the real state).
-   Input `b` is the row classification produced by bucketOf() in class-followup.js.
+   If a row has no recognised workflow it is shown as "Needs review" and never guessed.
    ===================================================================== */
 (function (root) {
   "use strict";
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  var REQ = { MET: 1, NOT_MET: 1, HOLD: 1, VERIFY: 1 };
-  var ACT = { NONE: 1, FOLLOW_UP: 1, PRIORITY_FOLLOW_UP: 1, REVIEW_LATER: 1, REFER_ADMIN: 1, VERIFY: 1 };
-  var GROUP_LABEL = { call: "Call needed", wait: "Waiting / On hold", done: "Resolved / Administrative review", review: "Needs review" };
-  var GROUP_SHORT = { call: "Call needed", wait: "Waiting", done: "Resolved", review: "Needs review" };
+  var G = { CALL: "call", HOLD: "hold", MET: "met", ADMIN: "admin" };
+  var GROUP_LABEL = { call: "Need a call", hold: "On hold", met: "Payment requirement met", admin: "Action pending by administration", review: "Needs review" };
+  var REFER_LABEL = {
+    REFUSED_TO_PAY: "Parent refused to pay",
+    WILL_SEE_PRINCIPAL: "Parent said they would speak to the principal",
+    CLAIMS_PAID: "Parent claims payment has already been made, but it is not reflected in the records",
+    STOP_CALLING: "Parent requested that teachers stop calling and wants to deal directly with management",
+    DISPUTES_AMOUNT: "Parent disputes the amount or fee calculation",
+    OTHER: "Other"
+  };
+  var COMMIT_LABEL = { PAY_FULL: "Parent will pay the full amount", PAY_INSTALMENTS: "Parent will pay in instalments", MORE_TIME: "Parent requested more time", OTHER: "Other" };
+  var money = function (n) { return "₹" + Number(n || 0).toLocaleString("en-IN"); };
 
   function fmt(iso, t) {
     if (!iso) return ""; var p = String(iso).slice(0, 10).split("-"); if (p.length !== 3) return String(iso);
     var s = (+p[2]) + " " + MON[+p[1] - 1]; return t && p[0] !== String(t).slice(0, 4) ? s + " " + p[0] : s;
   }
-  function isOverride(r) { return String(r.reason || "").indexOf("Set by administration") === 0; }
-  function adminNote(r) { return isOverride(r) ? String(r.reason).replace(/^Set by administration\.?\s*/, "").trim() : ""; }
 
-  /** Which of the three groups a classified row belongs to. */
-  function groupOf(r, b) {
-    if (!REQ[r.requirement] || !ACT[r.action]) return "review";
-    if (b.key === "call") return "call";
-    if (b.tag === "verify" || b.tag === "referred" || b.key === "done") return "done";
-    return "wait";
-  }
+  function present(r, today, remark) {
+    var w = r && r.workflow, g = w && G[w.group];
+    var F = function (d) { return fmt(d, today); };
+    var last = r.lastContactOn ? F(r.lastContactOn) : "Not recorded";
+    var p = { group: g || "review", groupLabel: GROUP_LABEL[g || "review"], state: GROUP_LABEL[g || "review"], tone: g || "review", overdue: false, dueToday: false,
+      why: "", extra: "", lastContact: last, nextLabel: "Next step", nextDate: "—", callNow: false, code: w ? w.code : "", lastRemark: remark || "",
+      referral: null, instruction: null, commit: null, retryOn: null, sentToAdmin: false, verifyPending: false };
+    if (!g) { p.why = "This student's state could not be worked out. Please tell administration."; return p; }
 
-  /** The real, human-readable state (shown as the badge; keeps the underlying meaning visible). */
-  function stateOf(r, b, group) {
-    if (group === "review") return { label: "Needs review", tone: "ver" };
-    if (group === "call") return { label: "Call needed", tone: "call" };
-    if (b.tag === "verify") return { label: "Awaiting verification", tone: "ver" };
-    if (b.tag === "referred") return { label: "Sent to administration", tone: "ref" };
-    if (b.key === "done") return { label: "Requirement met", tone: "met" };
-    if (r.requirement === "HOLD" || b.tone === "hold") return { label: "On hold", tone: "hold" };
-    return { label: "Waiting", tone: "wait" };
-  }
+    p.overdue = !!w.overdue; p.dueToday = !!w.dueToday; p.retryOn = w.retryOn || null;
+    p.sentToAdmin = g === "admin"; p.verifyPending = w.code === "NEEDS_VERIFICATION";
+    if (w.referral) p.referral = { on: F(w.referral.on), reason: REFER_LABEL[w.referral.reason] || (w.referral.reason ? "Other" : "Not recorded"), remark: w.referral.remark || "" };
+    if (w.instruction) p.instruction = { kind: w.instruction.kind, amount: w.instruction.amount, note: w.instruction.note || "", decidedOn: F(w.instruction.decidedOn) };
+    if (w.committedAmount != null || w.commitNote || w.code === "COMMITMENT" || w.code === "COMMITMENT_DUE")
+      p.commit = { amount: w.committedAmount, note: COMMIT_LABEL[w.commitNote] || "", date: F(r.promisedOn) };
+    var lastOn = F(r.lastContactOn), note = w.instruction && w.instruction.note ? w.instruction.note : "";
 
-  /**
-   * Everything the screens need to explain a student, built ONLY from recorded facts.
-   * remark (optional) = the latest recorded remark, when the caller has the contact history.
-   */
-  function present(r, b, today, remark) {
-    var g = groupOf(r, b), st = stateOf(r, b, g), t = today;
-    var last = r.lastContactOn, out = r.lastContactOutcome, pr = r.promisedOn, ov = isOverride(r), note = adminNote(r);
-    var overdue = g === "call" && !!b.missed && !!b.dueOn && b.dueOn < t;
-    var dueToday = g === "call" && b.key === "call" && b.dueOn === t;
-    var why, extra = "", next = "", nextLabel = "Next follow-up";
-
-    if (g === "review") {
-      why = "This student's recorded state is not one the page recognises. Please ask administration to review it.";
-    } else if (b.tag === "verify") {
-      why = "The office is checking this student's payment record. Please do not call about fees yet."; next = "";
-    } else if (b.tag === "referred") {
-      why = "Sent to administration" + (last ? " on " + fmt(last, t) : "") + ". No call is needed from the class teacher."; next = "";
-    } else if (b.key === "done") {
-      why = "The payment requirement is met. Nothing more to do right now.";
-    } else if (g === "call") {
-      if (ov) {
-        why = "Administration has asked for a call.";
-        extra = (pr ? "Payment was promised for " + fmt(pr, t) + (pr > t ? " (a future date)" : "") + ", but administration's instruction to call takes priority." : "") + (note ? " Note: " + note : "");
-        next = "Call now";
-      } else if (overdue) {
-        why = "Payment promised for " + fmt(b.dueOn, t) + " was not received. Please call the parent again."; next = "Call now";
-      } else if (b.missed) {
-        why = "Payment was promised for today (" + fmt(b.dueOn, t) + "). Please check and call if it has not arrived."; next = "Today";
-      } else if (out === "NO_ANSWER" || out === "WRONG_NUMBER") {
-        why = "The parent did not answer on " + fmt(last, t) + ". Please call again."; next = "Call now";
-      } else if (r.action === "REFER_ADMIN") {
-        why = "Still unpaid after earlier calls. Please call once more or send this to administration."; next = "Call now";
-      } else if (r.requirement === "MET") {
-        why = "The monthly minimum is paid, but other dues are pending. A reminder is advised."; next = "Call now";
-      } else {
-        why = "Payment is pending." + (last ? " Last contacted on " + fmt(last, t) + "." : " No contact has been recorded yet."); next = "Call now";
-      }
-    } else {   // waiting / on hold
-      if (r.requirement === "HOLD") {
-        why = "Follow-up is on hold" + (r.holdUntil ? " until " + fmt(r.holdUntil, t) : "") + ". No call is needed until then."; next = r.holdUntil ? fmt(r.holdUntil, t) : ""; nextLabel = "Review after";
-      } else if (ov) {
-        why = "Administration paused follow-up for this student." + (note ? " Note: " + note : ""); next = "";
-      } else if (pr && pr > t) {
-        why = (out === "PROMISED" ? "The parent promised" + (last ? " on " + fmt(last, t) : "") + " to pay on " + fmt(pr, t) + "." : "The parent was contacted" + (last ? " on " + fmt(last, t) : "") + ". A follow-up is planned for " + fmt(pr, t) + ".") + " No call is needed until then.";
-        next = fmt(pr, t);
-      } else if ((out === "NO_ANSWER" || out === "WRONG_NUMBER") && last && b.dueOn) {
-        why = "The parent did not answer on " + fmt(last, t) + ". The next call is planned for " + fmt(b.dueOn, t) + "."; next = fmt(b.dueOn, t); nextLabel = "Next call";
-      } else if (last) {
-        why = "The parent was contacted on " + fmt(last, t) + ". No call is needed at present."; next = "";
-      } else {
-        why = "A follow-up is already scheduled. No call is needed at present."; next = "";
-      }
+    switch (w.code) {
+      case "LEDGER_MET": p.why = "The fee record shows the payment requirement is met. No call is needed."; p.nextLabel = "Next step"; p.nextDate = "None"; break;
+      case "DECISION_CLEARED": p.why = "The amount specified by administration has been paid, according to the fee record."; p.nextDate = "None"; break;
+      case "NEEDS_VERIFICATION": p.why = "The office is checking this student's payment record. Please do not call about fees yet."; p.nextDate = "After the office has checked"; break;
+      case "REFERRED":
+        p.why = "Sent to administration on " + lastOn + ". Waiting for an administration decision. No call is needed from the class teacher.";
+        p.extra = p.referral ? "Reason: " + p.referral.reason + (p.referral.remark ? ". " + p.referral.remark : "") : ""; p.nextLabel = "Next step"; p.nextDate = "Administration decision"; break;
+      case "ADMIN_REVIEW_HOLD": p.why = "Administration has put this case on hold until " + F(w.until) + "."; p.extra = note; p.nextLabel = "Back in Need a call on"; p.nextDate = F(w.until); break;
+      case "ADMIN_AMOUNT":
+        p.why = "Administration has decided the amount to be paid. Please tell the parent and follow up.";
+        p.extra = "Amount to be paid: " + money(w.instruction.amount) + (note ? ". Note: " + note : ""); p.callNow = true; p.nextLabel = "Next step"; p.nextDate = "Call now"; break;
+      case "ADMIN_REVIEW_DUE":
+        p.why = (w.dueToday ? "Administration's review date has arrived" : "Administration's review date has passed") + " and the requirement is not met. Please call the parent.";
+        p.extra = note; p.callNow = true; p.nextDate = w.dueToday ? "Call today" : "Call now (overdue)"; break;
+      case "COMMITMENT":
+        p.why = "The parent committed to pay on " + F(w.until) + (w.committedAmount != null ? " (" + money(w.committedAmount) + ")" : "") + ". No call is needed until then.";
+        p.extra = (COMMIT_LABEL[w.commitNote] || "") + (remark ? (COMMIT_LABEL[w.commitNote] ? ". " : "") + remark : ""); p.nextLabel = "Back in Need a call on"; p.nextDate = F(w.until); break;
+      case "COMMITMENT_DUE":
+        p.why = w.dueToday ? "The parent's payment date is today and the payment is not recorded yet. Please call the parent." : "Payment promised for " + F(r.promisedOn) + " was not received. Please call the parent again.";
+        p.callNow = true; p.nextDate = w.dueToday ? "Call today" : "Call now (overdue)"; break;
+      case "NO_ANSWER":
+        p.callNow = true;
+        if (w.retryOn && w.retryOn > today) { p.why = "The parent did not answer on " + lastOn + ". The next call is planned for " + F(w.retryOn) + "."; p.nextLabel = "Call again on"; p.nextDate = F(w.retryOn); }
+        else { p.why = "The parent did not answer on " + lastOn + ". Please call again."; p.nextDate = "Call now"; }
+        break;
+      case "ADMIN_HOLD": case "SUBSTANTIAL_PAYMENT_HOLD":
+        p.why = (w.code === "ADMIN_HOLD" ? "Follow-up is on hold" : "A recent substantial payment was received. No call is needed") + (w.until ? " until " + F(w.until) : "") + ".";
+        p.nextLabel = "Back in Need a call on"; p.nextDate = w.until ? F(w.until) : "—"; break;
+      case "YEAR_END": p.why = "The school year has ended. Administration will handle any remaining cases."; p.nextDate = "—"; break;
+      case "ADMIN_OVERRIDE":
+        if (g === "call") { p.why = "Administration has asked for a call."; p.extra = (r.reason || "").replace(/^Set by administration\.?\s*/, ""); p.callNow = true; p.nextDate = "Call now"; }
+        else { p.why = "Administration has asked for no call for now."; p.extra = (r.reason || "").replace(/^Set by administration\.?\s*/, ""); }
+        break;
+      default:
+        p.why = r.lastContactOn ? "Payment is pending. Last contacted on " + lastOn + "." : "Payment is pending. No contact has been recorded yet.";
+        p.callNow = g === "call"; p.nextDate = "Call now";
     }
-    return {
-      group: g, groupLabel: GROUP_LABEL[g], groupShort: GROUP_SHORT[g], state: st.label, tone: st.tone,
-      overdue: overdue, dueToday: dueToday, why: why, extra: extra,
-      lastContact: last ? fmt(last, t) : "Not recorded", lastOutcome: out || "",
-      remark: remark || "", nextDate: next || "Not recorded", nextLabel: nextLabel, nextIso: pr || b.dueOn || r.holdUntil || "",
-      callNow: g === "call", sentToAdmin: !!r.referred || b.tag === "referred", verifyPending: r.requirement === "VERIFY" || b.tag === "verify",
-      adminOverride: ov, adminNote: note
-    };
+    if (g === "hold" && p.nextDate === "—" && w.until) p.nextDate = F(w.until);
+    return p;
   }
 
-  /** Count a set of annotated rows (each with ._p) into the three groups + breakdown. Always reconciles: call+wait+done+review === all. */
   function tally(rows) {
-    var c = { all: rows.length, call: 0, wait: 0, done: 0, review: 0, overdue: 0, dueToday: 0, met: 0, verify: 0, referred: 0, hold: 0 };
+    var c = { all: rows.length, call: 0, hold: 0, met: 0, admin: 0, review: 0, overdue: 0, dueToday: 0 };
     rows.forEach(function (r) {
-      var p = r._p; c[p.group]++;
-      if (p.overdue) c.overdue++; if (p.dueToday) c.dueToday++;
-      if (p.group === "done") { if (p.state === "Awaiting verification") c.verify++; else if (p.state === "Sent to administration") c.referred++; else c.met++; }
-      if (p.group === "wait" && p.state === "On hold") c.hold++;
+      var k = r._p ? r._p.group : "review"; c[k]++;
+      if (k === "call" && r._p.overdue) c.overdue++; if (k === "call" && r._p.dueToday) c.dueToday++;
     });
     return c;
   }
   function merge(list) {
-    var c = { all: 0, call: 0, wait: 0, done: 0, review: 0, overdue: 0, dueToday: 0, met: 0, verify: 0, referred: 0, hold: 0 };
-    list.forEach(function (x) { Object.keys(c).forEach(function (k) { c[k] += x[k] || 0; }); }); return c;
+    var t = { all: 0, call: 0, hold: 0, met: 0, admin: 0, review: 0, overdue: 0, dueToday: 0 };
+    list.forEach(function (c) { Object.keys(t).forEach(function (k) { t[k] += c[k] || 0; }); });
+    return t;
   }
 
-  var api = { groupOf: groupOf, present: present, tally: tally, merge: merge, GROUP_LABEL: GROUP_LABEL, GROUP_SHORT: GROUP_SHORT, fmt: fmt };
-  root.FollowupPresentation = api;
+  var api = { present: present, tally: tally, merge: merge, GROUP_LABEL: GROUP_LABEL, REFER_LABEL: REFER_LABEL, COMMIT_LABEL: COMMIT_LABEL, fmt: fmt, money: money };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-})(typeof window !== "undefined" ? window : this);
+  root.FollowupPresentation = api;
+})(typeof window !== "undefined" ? window : globalThis);

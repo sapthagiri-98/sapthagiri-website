@@ -280,7 +280,7 @@ export function evaluate(inp: EvalInput): Evaluation {
   // ---- fully paid ----
   if (outstanding <= 0.005) return out("MET", "NONE", "UP_TO_DATE", "No follow-up required. Fees are up to date.");
   // ---- administrator hold ----
-  if (inp.hold && inp.hold.hold_until >= today) {
+  if (inp.hold && inp.hold.hold_until > today) {   // a review date returns the case ON that date
     return out("HOLD", "REVIEW_LATER", "ADMIN_HOLD", `Temporary follow-up hold set by administration. Review after ${fmt(inp.hold.hold_until)}.`, { holdUntil: inp.hold.hold_until });
   }
   // ---- school year ended ----
@@ -289,7 +289,7 @@ export function evaluate(inp: EvalInput): Evaluation {
   }
   const lc = inp.lastContact || null;
   const recentContact = !!lc && daysBetween(lc.contacted_on, today) < policy.recontactDays && daysBetween(lc.contacted_on, today) >= 0;
-  const promised = lc && lc.promised_on && lc.promised_on >= today ? lc.promised_on : null;
+  const promised = lc && lc.promised_on && lc.promised_on > today ? lc.promised_on : null;   // a promised date returns the case ON that date
 
   // ---- minimum already paid in the review window ----
   if (met) {
@@ -340,12 +340,13 @@ export interface TeacherRow {
   lastPaymentDate: string | null; holdUntil: string | null;
   referred: boolean; lastContactOn: string | null; lastContactOutcome: string | null; promisedOn: string | null;
   restrictionState: "none" | "pending" | "authorised"; restrictionNote: string;
+  workflow?: Workflow;
 }
 /** The ONLY projection sent to a teacher. Built from an explicit whitelist: no billed/outstanding/allocation figures. */
 export function teacherView(
   stu: { student_uuid: string; student_id: string; name: string; father_name?: string; phone1?: string },
   cls: string, ev: Evaluation,
-  extra: { lastContact?: any; restriction?: { status: string; scope: string[] } | null; referred?: boolean },
+  extra: { lastContact?: any; restriction?: { status: string; scope: string[] } | null; referred?: boolean; workflow?: Workflow },
 ): TeacherRow {
   const r = extra.restriction || null;
   const authorised = !!r && r.status === "authorised", pending = !!r && r.status === "proposed";
@@ -357,9 +358,93 @@ export function teacherView(
     referred: !!extra.referred,
     lastContactOn: extra.lastContact?.contacted_on || null, lastContactOutcome: extra.lastContact?.outcome || null,
     promisedOn: extra.lastContact?.promised_on || null,
+    ...(extra.workflow ? { workflow: extra.workflow } : {}),
     restrictionState: authorised ? "authorised" : pending ? "pending" : "none",
     restrictionNote: authorised
       ? "Restriction authorised by administration: " + (r!.scope || []).map((s) => RESTRICTION_LABELS[s] || s).join(", ") + ". Follow the instruction communicated to you."
       : pending ? "Administration is reviewing this case. Do not apply any restriction until it is authorised." : "",
   };
+}
+
+
+// ------------------------------------------------------------------ workflow classification (the four teacher/admin-facing states)
+// Three student categories (CALL / HOLD / MET) plus a separate administration queue (ADMIN). Computed on every load from the
+// fee ledger (via `evaluate`), the contact log and the administrator's recorded decisions. Nothing here is stored as a status
+// and nothing here reads a parent's verbal statement as proof of payment.
+export type Group = "CALL" | "HOLD" | "MET" | "ADMIN";
+export const COMMIT_NOTES = ["PAY_FULL", "PAY_INSTALMENTS", "MORE_TIME", "OTHER"];
+export const REFER_REASONS = ["REFUSED_TO_PAY", "WILL_SEE_PRINCIPAL", "CLAIMS_PAID", "STOP_CALLING", "DISPUTES_AMOUNT", "OTHER"];
+export interface Workflow {
+  group: Group;
+  code: string;                       // machine-readable reason, e.g. COMMITMENT_DUE, ADMIN_AMOUNT, LEDGER_MET
+  until: string | null;               // date a HOLD ends (case returns to CALL on that date)
+  overdue: boolean;                   // CALL because a promised / review date has PASSED without the ledger clearing
+  dueToday: boolean;                  // CALL because the promised / review date is TODAY
+  retryOn: string | null;             // NO_ANSWER: date of the next retry (still a CALL)
+  committedAmount: number | null;     // what the parent said they would pay (teacher-entered, informational only)
+  commitNote: string | null;          // quick-select note recorded with a commitment
+  instruction: { amount: number | null; note: string; decidedOn: string; kind: "REQUIRE_AMOUNT" | "HOLD" } | null; // administrator decision
+  referral: { on: string; reason: string; remark: string } | null;                                                   // pending or latest referral
+}
+export interface ClassifyInput {
+  today: string; ev: Evaluation;
+  lastContact?: { contacted_on: string; outcome: string; promised_on?: string | null; referred?: boolean; created_at?: string; response?: string | null; remark?: string | null; committed_amount?: any } | null;
+  decision?: { decision: string; amount?: any; review_on?: string | null; note?: string | null; decided_at: string } | null;
+  adminActAt?: string | null;        // latest administrator action on this student (decision, hold or override) — clears a referral
+  payments: { id: number; pay_date: string | null; amount: any; void?: boolean }[];
+  allocs: { payment_id: number; amount: any }[];
+}
+export const RETRY_DAYS = 2;
+const ts = (s: any) => { const n = Date.parse(S(s)); return isNaN(n) ? 0 : n; };
+
+export function classify(inp: ClassifyInput): Workflow {
+  const { today, ev } = inp, lc = inp.lastContact || null, d = inp.decision || null;
+  const dec = d ? { amount: d.amount == null ? null : N(d.amount), note: S(d.note), decidedOn: S(d.decided_at).slice(0, 10), kind: S(d.decision) as "REQUIRE_AMOUNT" | "HOLD" } : null;
+  const base: Workflow = { group: "CALL", code: "CALL_NEEDED", until: null, overdue: false, dueToday: false, retryOn: null,
+    committedAmount: null, commitNote: null, instruction: dec && dec.kind ? dec : null, referral: null };
+  const w = (group: Group, code: string, extra: Partial<Workflow> = {}): Workflow => ({ ...base, group, code, ...extra });
+
+  // 1. Ledger first: the applicable requirement is cleared (fully paid, or minimum paid with nothing priority/year-end pending).
+  const ledgerMet = ev.requirement !== "VERIFY" && (ev.internal.outstanding <= 0.005 ||
+    (ev.requirement === "MET" && ev.internal.priorityBalance <= 0.005 && ev.phase !== "final"));
+  if (ledgerMet) return w("MET", "LEDGER_MET");
+  // administrator-specified amount cleared by allocated payments dated on/after the decision (existing ledger only)
+  if (d && dec!.kind === "REQUIRE_AMOUNT" && dec!.amount && dec!.amount > 0) {
+    const alloc: Record<number, number> = {}; for (const a of inp.allocs || []) alloc[a.payment_id] = (alloc[a.payment_id] || 0) + N(a.amount);
+    const paid = R2((inp.payments || []).filter((p) => !p.void && isIso(p.pay_date) && p.pay_date! >= dec!.decidedOn && p.pay_date! <= today)
+      .reduce((s, p) => s + (alloc[p.id] || 0), 0));
+    if (paid + 0.005 >= dec!.amount) return w("MET", "DECISION_CLEARED");
+  }
+  if (ev.requirement === "VERIFY") return w("HOLD", "NEEDS_VERIFICATION");
+
+  const refInfo = lc && lc.referred ? { on: S(lc.contacted_on), reason: S(lc.response), remark: S(lc.remark) } : null;
+  // 2. A referral is pending administration until an administrator action is recorded AFTER it.
+  if (lc && lc.referred && ts(lc.created_at) > (inp.adminActAt ? ts(inp.adminActAt) : -Infinity)) return w("ADMIN", "REFERRED", { referral: refInfo });
+
+  // 3. Administrator decisions
+  const lcAfter = !!lc && (!d || ts(lc.created_at) > ts(d.decided_at));
+  if (d && dec!.kind === "HOLD" && d.review_on && d.review_on > today) return w("HOLD", "ADMIN_REVIEW_HOLD", { until: d.review_on });
+  if (d && dec!.kind === "REQUIRE_AMOUNT" && !lcAfter) return w("CALL", "ADMIN_AMOUNT");
+  if (d && dec!.kind === "HOLD" && !lcAfter) {
+    const due = S(d.review_on); return w("CALL", "ADMIN_REVIEW_DUE", { overdue: due < today, dueToday: due === today });
+  }
+  // 4. Existing administrator holds / overrides and system holds
+  if (ev.requirement === "HOLD") return w("HOLD", ev.reasonCode, { until: ev.holdUntil });
+  if (ev.reasonCode === "YEAR_END") return w("HOLD", "YEAR_END");
+  if (ev.reasonCode === "ADMIN_OVERRIDE") return ["NONE", "REVIEW_LATER"].includes(ev.action) ? w("HOLD", "ADMIN_OVERRIDE") : w("CALL", "ADMIN_OVERRIDE");
+
+  // 5. Teacher's latest contact (only if newer than any administrator decision)
+  const use = lcAfter || !d ? lc : null;
+  if (use) {
+    const amt = use.committed_amount == null || use.committed_amount === "" ? null : N(use.committed_amount);
+    const commit = { committedAmount: amt, commitNote: S(use.response) || null };
+    if (use.promised_on) {
+      if (use.promised_on > today) return w("HOLD", "COMMITMENT", { until: use.promised_on, ...commit });
+      return w("CALL", "COMMITMENT_DUE", { overdue: use.promised_on < today, dueToday: use.promised_on === today, ...commit });
+    }
+    if (use.outcome === "NO_ANSWER" || use.outcome === "WRONG_NUMBER") {
+      const r = addDays(S(use.contacted_on), RETRY_DAYS); return w("CALL", "NO_ANSWER", { retryOn: r });
+    }
+  }
+  return w("CALL", "CALL_NEEDED");
 }

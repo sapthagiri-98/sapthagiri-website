@@ -10,7 +10,7 @@
 // =============================================================================
 import {
   Policy, DEFAULT_POLICY, mergePolicy, validatePolicy, normClass, classLabel, sortClasses, classWeight, minimumFor,
-  buildAccount, evaluate, teacherView, ACTIONS, Evaluation, phaseFor, R2,
+  buildAccount, evaluate, teacherView, ACTIONS, Evaluation, phaseFor, R2, classify, COMMIT_NOTES, REFER_REASONS,
 } from "./followup-engine.ts";
 
 const S = (v: any) => (v == null ? "" : String(v)).trim();
@@ -76,20 +76,21 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
     const [year, policy] = shared ? [shared.year, shared.policy] : await Promise.all([currentYear(), loadPolicy()]), t = today();
     const studs = await roster(classCode, year);
     const sids = studs.map((s: any) => S(s.student_id)).filter(Boolean), uuids = studs.map((s: any) => S(s.student_uuid));
-    const [charges, pays, contacts, holds, overrides, restr] = await Promise.all([
+    const [charges, pays, contacts, holds, overrides, restr, decisions] = await Promise.all([
       chunked<any>(sids, 150, async (p) => must(await db.from("fee_charges").select("student_id,academic_year,fee_type_code,amount").in("student_id", p), "Charges") || []),
       chunked<any>(sids, 150, async (p) => must(await db.from("fee_payments").select("id,student_id,receipt_year,pay_date,amount,void").in("student_id", p), "Payments") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_contacts").select("*").in("student_uuid", p).order("created_at", { ascending: false }), "Contacts") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_holds").select("*").in("student_uuid", p).eq("active", true), "Holds") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_overrides").select("*").in("student_uuid", p).eq("active", true), "Overrides") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_restrictions").select("*").in("student_uuid", p).in("status", ["proposed", "authorised"]).order("proposed_at", { ascending: false }), "Restrictions") || []),
+      chunked<any>(uuids, 150, async (p) => must(await db.from("fu_admin_decisions").select("*").in("student_uuid", p).order("decided_at", { ascending: false }), "Decisions") || []),
     ]);
     const payIds = pays.filter((p: any) => !p.void).map((p: any) => p.id);
     const allocs = await chunked<any>(payIds, 150, async (p) => must(await db.from("fee_payment_allocations").select("payment_id,academic_year,fee_type_code,amount").in("payment_id", p), "Allocations") || []);
 
     const by = <T>(rows: any[], key: string) => { const m: Record<string, any[]> = {}; for (const r of rows) (m[S(r[key])] ??= []).push(r); return m; };
     const cBy = by(charges, "student_id"), pBy = by(pays, "student_id"), kBy = by(contacts, "student_uuid"),
-      hBy = by(holds, "student_uuid"), oBy = by(overrides, "student_uuid"), rBy = by(restr, "student_uuid");
+      hBy = by(holds, "student_uuid"), oBy = by(overrides, "student_uuid"), rBy = by(restr, "student_uuid"), dBy = by(decisions, "student_uuid");
     const aByPay = by(allocs, "payment_id");
 
     return studs.map((s: any) => {
@@ -107,11 +108,15 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       });
       const restriction = rs ? { status: rs.status, scope: rs.scope || [] } : null;
       const referred = !!lastContact?.referred;
-      if (!internal) return teacherView(s, classCode, ev, { lastContact, restriction, referred });
+      const decision = (dBy[uid] || [])[0] || null;
+      const stamps = [decision?.decided_at, hold?.set_at || hold?.created_at, ov?.set_at || ov?.created_at].filter(Boolean).map((x: any) => S(x)).sort();
+      const workflow = classify({ today: t, ev, lastContact, decision, adminActAt: stamps.length ? stamps[stamps.length - 1] : null, payments: myPays, allocs: myAllocs });
+      if (!internal) return teacherView(s, classCode, ev, { lastContact, restriction, referred, workflow });
       // ---- ADMIN-ONLY projection (amounts allowed) ----
       return {
-        ...teacherView(s, classCode, ev, { lastContact, restriction, referred }),
+        ...teacherView(s, classCode, ev, { lastContact, restriction, referred, workflow }),
         admin: {
+          decision: decision ? { id: decision.id, decision: decision.decision, amount: decision.amount == null ? null : Number(decision.amount), reviewOn: decision.review_on, note: decision.note, decidedBy: decision.decided_by, decidedAt: decision.decided_at } : null,
           minimum: ev.internal.minimum, paidInWindow: ev.internal.paidInWindow, outstanding: ev.internal.outstanding,
           priorityBalance: ev.internal.priorityBalance, deferrableBalance: ev.internal.deferrableBalance, byCode: ev.internal.byCode,
           reasonCode: ev.reasonCode, substantialOn: ev.internal.substantialOn,
@@ -123,8 +128,10 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
     });
   }
   const summarize = (rows: any[]) => {
-    const c = { total: rows.length, needsAttention: 0, met: 0, onHold: 0, verify: 0, referred: 0, priority: 0 };
+    const c = { total: rows.length, needsAttention: 0, met: 0, onHold: 0, verify: 0, referred: 0, priority: 0, call: 0, hold: 0, metLedger: 0, adminQueue: 0, overdue: 0, dueToday: 0 };
     for (const r of rows) {
+      const g = r.workflow?.group; if (g === "CALL") c.call++; else if (g === "HOLD") c.hold++; else if (g === "MET") c.metLedger++; else if (g === "ADMIN") c.adminQueue++;
+      if (r.workflow?.group === "CALL" && r.workflow.overdue) c.overdue++; if (r.workflow?.group === "CALL" && r.workflow.dueToday) c.dueToday++;
       if (r.requirement === "MET") c.met++; else if (r.requirement === "HOLD") c.onHold++; else if (r.requirement === "VERIFY") c.verify++;
       if (["FOLLOW_UP", "PRIORITY_FOLLOW_UP", "REFER_ADMIN"].includes(r.action)) c.needsAttention++;
       if (r.referred) c.referred++; if (r.priority) c.priority++;
@@ -213,8 +220,17 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       const on = isIso(p.contactedOn) ? S(p.contactedOn) : today(); if (on > today()) throw new Error("Contact date cannot be in the future.");
       const promised = S(p.promisedOn) ? (isIso(p.promisedOn) ? S(p.promisedOn) : (() => { throw new Error("Promised date is not valid."); })()) : null;
       if (outcome === "PROMISED" && !promised) throw new Error("Enter the promised payment date.");
+      const note = S(p.response).toUpperCase();
+      if (note && outcome === "PROMISED" && !COMMIT_NOTES.includes(note)) throw new Error("Choose a valid note for the payment commitment.");
+      if (note && outcome === "REFERRED" && !REFER_REASONS.includes(note)) throw new Error("Choose a valid reason for referring to administration.");
+      let committed: number | null = null;
+      if (p.committedAmount !== undefined && p.committedAmount !== null && S(p.committedAmount) !== "") {
+        if (outcome !== "PROMISED") throw new Error("A committed amount can only be recorded with a payment commitment.");
+        committed = Number(p.committedAmount); if (!isFinite(committed) || committed <= 0 || committed > 10000000) throw new Error("Committed amount must be a positive number.");
+        committed = R2(committed);
+      }
       const u = await userByName(S(who.name));
-      const row = { student_uuid: uuid, class_code: classCode, academic_year: year, contacted_on: on, outcome, response: clip(p.response, 300) || null, promised_on: promised, remark: clip(p.remark, 500) || null, referred: outcome === "REFERRED" || !!p.referred, created_by: S(who.name), created_by_id: u?.id ?? null };
+      const row = { student_uuid: uuid, class_code: classCode, academic_year: year, contacted_on: on, outcome, response: (note && (outcome === "PROMISED" || outcome === "REFERRED") ? note : clip(p.response, 300)) || null, promised_on: promised, ...(committed != null ? { committed_amount: committed } : {}), remark: clip(p.remark, 500) || null, referred: outcome === "REFERRED" || !!p.referred, created_by: S(who.name), created_by_id: u?.id ?? null };
       const ins = must(await db.from("fu_contacts").insert(row).select().single(), "Save contact");
       await audit(who, row.referred ? "REFER_TO_ADMIN" : "LOG_CONTACT", "fu_contacts", ins?.id, null, { student: uuid, outcome, promised, referred: row.referred });
       return { ok: true };
@@ -225,7 +241,10 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
         const e = must(await db.from("student_enrollments").select("class").eq("academic_year", await currentYear()).eq("student_uuid", uuid).order("id", { ascending: false }).limit(1), "Enrollment") || [];
         if (!asg || !e[0] || S(e[0].class) !== S(asg.class_code)) throw new Error("This student is not in your class.");
       }
-      return (must(await db.from("fu_contacts").select("contacted_on,outcome,response,promised_on,remark,referred,created_by,created_at").eq("student_uuid", uuid).order("created_at", { ascending: false }), "History") || []).slice(0, 50);
+      const contacts = (must(await db.from("fu_contacts").select("contacted_on,outcome,response,promised_on,committed_amount,remark,referred,created_by,created_at").eq("student_uuid", uuid).order("created_at", { ascending: false }), "History") || []);
+      const decisions = (must(await db.from("fu_admin_decisions").select("decision,amount,review_on,note,decided_by,decided_at").eq("student_uuid", uuid).order("decided_at", { ascending: false }), "Decisions") || [])
+        .map((d: any) => ({ contacted_on: S(d.decided_at).slice(0, 10), outcome: d.decision === "HOLD" ? "ADMIN_HOLD" : "ADMIN_AMOUNT", response: null, promised_on: d.review_on || null, committed_amount: d.amount ?? null, remark: d.note || null, referred: false, created_by: d.decided_by, created_at: d.decided_at, admin_decision: true }));
+      return [...contacts, ...decisions].sort((x: any, y: any) => S(y.created_at).localeCompare(S(x.created_at))).slice(0, 50);
     },
 
     // ---------- admin: all classes, full detail, configuration ----------
@@ -251,7 +270,7 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
           const rows = await evaluateClass(c, false, shared);
           done[i] = { code: c, label: classLabel(c), ...summarize(rows), rows: rows.map((r: any) => ({
             requirement: r.requirement, action: r.action, reason: S(r.reason).slice(0, 40), referred: r.referred, holdUntil: r.holdUntil,
-            lastContactOn: r.lastContactOn, lastContactOutcome: r.lastContactOutcome, promisedOn: r.promisedOn })) };
+            lastContactOn: r.lastContactOn, lastContactOutcome: r.lastContactOutcome, promisedOn: r.promisedOn, workflow: r.workflow })) };
         }
       };
       const [asg] = await Promise.all([db.from("class_incharge").select("class_code,user_name").eq("active", true), Promise.all([worker(), worker(), worker(), worker()])]);
@@ -265,6 +284,30 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       must(await db.from("fu_settings").upsert({ key: "policy", value: next, updated_by: S(who.name), updated_at: new Date().toISOString() }, { onConflict: "key" }), "Save policy");
       await audit(who, "SAVE_POLICY", "fu_settings", "policy", prev, next);
       return next;
+    },
+    /** The administrator's decision on a referred case. Exactly two decisions exist. Recording one marks the referral as acted on,
+     *  so it never reappears in the administration queue. Writes only fu_admin_decisions (+ audit); never any fee table. */
+    async fuAdminDecide(a, who) {
+      requireAdmin(who);
+      const p = a[0] || {}, uuid = S(p.studentUuid), kind = S(p.decision).toUpperCase();
+      if (!uuid) throw new Error("Student is required.");
+      if (kind !== "REQUIRE_AMOUNT" && kind !== "HOLD") throw new Error("Choose a decision: specify the amount to be paid, or place on hold.");
+      const year = await currentYear();
+      const e = must(await db.from("student_enrollments").select("class,enrollment_type,leaving_date").eq("academic_year", year).eq("student_uuid", uuid).order("id", { ascending: false }).limit(1), "Enrollment") || [];
+      if (!e[0] || enrInactive(e[0])) throw new Error("This student is not an active student of the current year.");
+      const note = clip(p.note, 500) || null;
+      let amount: number | null = null, reviewOn: string | null = null;
+      if (kind === "REQUIRE_AMOUNT") {
+        amount = Number(p.amount); if (!isFinite(amount) || amount <= 0 || amount > 10000000) throw new Error("Enter the amount the parent must pay (greater than zero).");
+        amount = R2(amount);
+      } else {
+        if (!isIso(p.reviewOn) || S(p.reviewOn) <= today()) throw new Error("Choose a review date after today.");
+        reviewOn = S(p.reviewOn);
+      }
+      const row = { student_uuid: uuid, class_code: S(e[0].class), academic_year: year, decision: kind, amount, review_on: reviewOn, note, decided_by: S(who.name) };
+      const ins = must(await db.from("fu_admin_decisions").insert(row).select().single(), "Save decision");
+      await audit(who, kind === "HOLD" ? "ADMIN_DECIDE_HOLD" : "ADMIN_DECIDE_AMOUNT", "fu_admin_decisions", ins?.id, null, { student: uuid, kind, amount, reviewOn });
+      return { ok: true };
     },
     async fuSetHold(a, who) {
       requireAdmin(who);
