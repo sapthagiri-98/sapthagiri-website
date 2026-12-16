@@ -25,6 +25,7 @@
     OTHER: "Other"
   };
   var COMMIT_LABEL = { PAY_FULL: "Parent will pay the full amount", PAY_INSTALMENTS: "Parent will pay in instalments", MORE_TIME: "Parent requested more time", OTHER: "Other" };
+  var HOLD_LABEL = { RECENT_PAYMENT: "Recent substantial payment", MEET_PRINCIPAL: "Parent will meet the principal", HARDSHIP: "Family hardship or emergency", CONCESSION: "Concession or fee adjustment under review", OTHER: "Other" };
   var money = function (n) { return "₹" + Number(n || 0).toLocaleString("en-IN"); };
 
   function fmt(iso, t) {
@@ -44,7 +45,7 @@
     p.overdue = !!w.overdue; p.dueToday = !!w.dueToday; p.retryOn = w.retryOn || null;
     p.sentToAdmin = g === "admin"; p.verifyPending = w.code === "NEEDS_VERIFICATION";
     if (w.referral) p.referral = { on: F(w.referral.on), reason: REFER_LABEL[w.referral.reason] || (w.referral.reason ? "Other" : "Not recorded"), remark: w.referral.remark || "" };
-    if (w.instruction) p.instruction = { kind: w.instruction.kind, amount: w.instruction.amount, note: w.instruction.note || "", decidedOn: F(w.instruction.decidedOn) };
+    if (w.instruction) p.instruction = { kind: w.instruction.kind, amount: w.instruction.amount, note: w.instruction.note || "", decidedOn: F(w.instruction.decidedOn), reason: HOLD_LABEL[w.instruction.reason] || "", followUpOn: w.instruction.followUpOn ? F(w.instruction.followUpOn) : "" };
     if (w.committedAmount != null || w.commitNote || w.code === "COMMITMENT" || w.code === "COMMITMENT_DUE")
       p.commit = { amount: w.committedAmount, note: COMMIT_LABEL[w.commitNote] || "", date: F(r.promisedOn) };
     var lastOn = F(r.lastContactOn), note = w.instruction && w.instruction.note ? w.instruction.note : "";
@@ -56,10 +57,15 @@
       case "REFERRED":
         p.why = "Sent to administration on " + lastOn + ". Waiting for an administration decision. No call is needed from the class teacher.";
         p.extra = p.referral ? "Reason: " + p.referral.reason + (p.referral.remark ? ". " + p.referral.remark : "") : ""; p.nextLabel = "Next step"; p.nextDate = "Administration decision"; break;
-      case "ADMIN_REVIEW_HOLD": p.why = "Administration has put this case on hold until " + F(w.until) + "."; p.extra = note; p.nextLabel = "Back in Need a call on"; p.nextDate = F(w.until); break;
+      case "ADMIN_REVIEW_HOLD":
+        p.why = "Administration has asked for no call for now" + (p.instruction && p.instruction.reason ? " (" + p.instruction.reason.toLowerCase() + ")" : "") + ". Review on " + F(w.until) + ".";
+        p.extra = note; p.nextLabel = "Back in Need a call on"; p.nextDate = F(w.until); break;
+      case "ADMIN_AMOUNT_WAIT":
+        p.why = "Administration has decided the amount to be paid (" + money(w.instruction.amount) + "). No call is needed until " + F(w.until) + ".";
+        p.extra = note; p.nextLabel = "Back in Need a call on"; p.nextDate = F(w.until); break;
       case "ADMIN_AMOUNT":
-        p.why = "Administration has decided the amount to be paid. Please tell the parent and follow up.";
-        p.extra = "Amount to be paid: " + money(w.instruction.amount) + (note ? ". Note: " + note : ""); p.callNow = true; p.nextLabel = "Next step"; p.nextDate = "Call now"; break;
+        p.why = (w.dueToday ? "The follow-up date set by administration is today. " : w.overdue ? "The follow-up date set by administration has passed. " : "") + "Administration has decided the amount to be paid. Please tell the parent and follow up.";
+        p.extra = "Amount to be paid: " + money(w.instruction.amount) + (note ? ". Note: " + note : ""); p.callNow = true; p.nextLabel = "Next step"; p.nextDate = w.dueToday ? "Call today" : w.overdue ? "Call now (overdue)" : "Call now"; break;
       case "ADMIN_REVIEW_DUE":
         p.why = (w.dueToday ? "Administration's review date has arrived" : "Administration's review date has passed") + " and the requirement is not met. Please call the parent.";
         p.extra = note; p.callNow = true; p.nextDate = w.dueToday ? "Call today" : "Call now (overdue)"; break;
@@ -104,7 +110,7 @@
     return t;
   }
 
-  var api = { present: present, tally: tally, merge: merge, GROUP_LABEL: GROUP_LABEL, REFER_LABEL: REFER_LABEL, COMMIT_LABEL: COMMIT_LABEL, fmt: fmt, money: money };
+  var api = { present: present, tally: tally, merge: merge, GROUP_LABEL: GROUP_LABEL, REFER_LABEL: REFER_LABEL, COMMIT_LABEL: COMMIT_LABEL, HOLD_LABEL: HOLD_LABEL, fmt: fmt, money: money };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.FollowupPresentation = api;
 })(typeof window !== "undefined" ? window : globalThis);

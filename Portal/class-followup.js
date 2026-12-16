@@ -64,8 +64,8 @@
   function contactItem(x) {
     var bits = [];
     if (x.admin_decision) {
-      if (x.outcome === "ADMIN_AMOUNT") bits.push("Amount to be paid: " + money(x.committed_amount));
-      else if (x.promised_on) bits.push("Review on " + fmtD(x.promised_on));
+      if (x.outcome === "ADMIN_AMOUNT") { bits.push("Amount to be paid: " + money(x.committed_amount)); if (x.promised_on) bits.push("Follow-up on " + fmtD(x.promised_on)); }
+      else { if (x.response) bits.push(FP.HOLD_LABEL[x.response] || x.response); if (x.promised_on) bits.push("Review on " + fmtD(x.promised_on)); }
     } else {
       if (x.promised_on) bits.push(x.outcome === "PROMISED" ? "Payment date: " + fmtD(x.promised_on) : "Follow-up on " + fmtD(x.promised_on));
       if (x.committed_amount != null && x.outcome === "PROMISED") bits.push("Committed amount: " + money(x.committed_amount));
@@ -142,15 +142,22 @@
     if (act === "log") return logDlg(r, reload);
     if (act === "hist") return showHistory(r);
     var decide = async function (payload, msg) { await P.api("fuAdminDecide", [payload]); ACTIVITY_CACHE = null; toast(msg); await reload(); };
-    if (act === "dAmt") return dialog("Specify amount to be paid — " + r.name,
-      "<p class='fu-muted'>The case goes back to Need a call so the teacher can tell the parent. It becomes Payment requirement met only when the fee record shows this amount paid.</p>" +
-      "<label>Amount the parent must pay (₹) *</label><input type='number' id='d1' min='1' step='1' inputmode='numeric'><label>Note for the teacher (optional)</label><textarea id='d2' rows='2' maxlength='450'></textarea>", "Save decision",
-      function (d) { var amt = Number(d.querySelector("#d1").value); if (!amt || amt <= 0) throw new Error("Enter the amount the parent must pay."); return decide({ studentUuid: uuid, decision: "REQUIRE_AMOUNT", amount: amt, note: d.querySelector("#d2").value }, "Decision saved. The teacher will see it under Need a call."); });
-    if (act === "dHold") return dialog("Put on hold — " + r.name,
-      "<p class='fu-muted'>The case returns to Need a call on the review date, unless the fee record shows the requirement is already met.</p>" +
-      "<label>Review date *</label><input type='date' id='d1' min='" + addDays(today(), 1) + "'><label>Note (optional)</label><textarea id='d2' rows='2' maxlength='450'></textarea>", "Save decision",
-      function (d) { var on = d.querySelector("#d1").value; if (!on || on <= today()) throw new Error("Choose a review date after today."); return decide({ studentUuid: uuid, decision: "HOLD", reviewOn: on, note: d.querySelector("#d2").value }, "Case put on hold."); });
-    var run = async function (fn, args, msg) { await P.api(fn, args); ACTIVITY_CACHE = null; toast(msg); await reload(); };
+    var quick = function (list) { return "<div class='fu-quick'>" + list.map(function (q) { return "<button type='button' class='fu-btn' data-add='" + q[0] + "'>" + q[1] + "</button>"; }).join("") + "</div>"; };
+    var wireQuick = function (d) { d.addEventListener("click", function (e) { var ad = e.target.closest && e.target.closest("[data-add]"); if (ad) d.querySelector("#d3").value = addDays(today(), +ad.getAttribute("data-add")); }); };
+    if (act === "dAmt") { var da = dialog("Specify amount to be paid — " + r.name,
+      "<label>Amount the parent must pay (₹) *</label><input type='number' id='d1' min='1' step='1' inputmode='numeric'>" +
+      "<label>Follow-up date (optional)</label><input type='date' id='d3' min='" + addDays(today(), 1) + "'>" + quick([[7, "1 week"], [14, "2 weeks"], [30, "1 month"]]) +
+      "<p class='fu-muted'>With a date: no call until that date, then the teacher calls. Without a date: the teacher is asked to call straight away.</p>" +
+      "<label>Note for the teacher (optional)</label><textarea id='d2' rows='2' maxlength='450'></textarea>", "Save decision",
+      function (d) { var amt = Number(d.querySelector("#d1").value); if (!amt || amt <= 0) throw new Error("Enter the amount the parent must pay."); var on = d.querySelector("#d3").value; if (on && on <= today()) throw new Error("Choose a follow-up date after today.");
+        return decide({ studentUuid: uuid, decision: "REQUIRE_AMOUNT", amount: amt, reviewOn: on, note: d.querySelector("#d2").value }, on ? "Saved. The case waits until " + fmtD(on) + ", then returns to Need a call." : "Saved. The teacher will see it under Need a call."); }); wireQuick(da); return; }
+    if (act === "dHold") { var dh = dialog("Put on hold — " + r.name,
+      "<label>Why is it on hold? *</label><div class='fu-opts'>" + ["RECENT_PAYMENT", "MEET_PRINCIPAL", "HARDSHIP", "CONCESSION", "OTHER"].map(function (k) { return "<label class='fu-opt'><input type='radio' name='hr' value='" + k + "'><span>" + esc(FP.HOLD_LABEL[k]) + "</span></label>"; }).join("") + "</div>" +
+      "<label>Review date *</label><input type='date' id='d3' min='" + addDays(today(), 1) + "'>" + quick([[7, "1 week"], [30, "1 month"], [60, "2 months"], [90, "3 months"]]) +
+      "<p class='fu-muted'>The teacher is told there is no need to call. The case returns to Need a call on the review date, unless the fee record already shows the requirement met.</p>" +
+      "<label>Note (optional)</label><textarea id='d2' rows='2' maxlength='450'></textarea>", "Save decision",
+      function (d) { var rr = d.querySelector("input[name=hr]:checked"); if (!rr) throw new Error("Choose why the case is on hold."); var on = d.querySelector("#d3").value; if (!on || on <= today()) throw new Error("Choose a review date after today.");
+        return decide({ studentUuid: uuid, decision: "HOLD", reason: rr.value, reviewOn: on, note: d.querySelector("#d2").value }, "Case put on hold until " + fmtD(on) + "."); }); wireQuick(dh); return; }
     if (act === "hold") return dialog("Set follow-up hold — " + r.name, "<label>Hold until</label><input type='date' id='d1'><label>Reason *</label><input id='d2' maxlength='300'>", "Set hold", function (d) { return run("fuSetHold", [uuid, d.querySelector("#d1").value, d.querySelector("#d2").value], "Hold set."); });
     if (act === "clrhold") return run("fuClearHold", [uuid], "Hold cleared.");
     if (act === "clrov") return run("fuClearOverride", [uuid], "Override cleared.");
@@ -243,9 +250,11 @@
       var ok = T.call + T.hold + T.met + T.admin + T.review === T.all;
       var rowsOrdered = o.slice(); if (STATE.ovSort === "calls") rowsOrdered.sort(function (x, y) { return per[y.code].call - per[x.code].call; });
       var cell = function (code, g, n, label, extra) { return "<td class='n g-" + g + "' data-label='" + esc(label) + "'><button class='fu-num' data-open='" + esc(code) + "' data-g='" + g + "' aria-label='" + n + " students'>" + n + "</button>" + (extra || "") + "</td>"; };
-      var maxCall = Math.max.apply(null, CLASSES.map(function (c) { return (per[c] || {}).call || 0; }).concat([1]));
-      var callCell = function (code, q, bar) {
-        return "<td class='n g-call' data-label='Need a call'><span class='fu-cc'><button class='fu-num hot' data-open='" + esc(code) + "' data-g='call'>" + q.call + "</button><span class='fu-odslot'>" + (q.overdue ? "<em class='fu-od'>" + q.overdue + " overdue</em>" : "") + "</span><span class='fu-bar2'" + (bar ? "" : " style='visibility:hidden'") + ">" + (bar && q.call ? "<i style='width:" + Math.round(q.call / maxCall * 100) + "%'></i>" : "") + "</span></span></td>";
+            var callCell = function (code, q, bar) {
+        return "<td class='n g-call' data-label='Need a call'><span class='fu-cc'><button class='fu-num hot' data-open='" + esc(code) + "' data-g='call'>" + q.call + "</button><span class='fu-odslot'>" + (q.overdue ? "<em class='fu-od'>" + q.overdue + " overdue</em>" : "") + "</span><span class='fu-bar2'" + (bar ? "" : " style='visibility:hidden'") + ">" + (bar && q.call ? "<i style='width:" + Math.round(q.call / q.all * 100) + "%'></i>" : "") + "</span></span></td>";
+      };
+      var metCell = function (code, q, bar) {
+        return "<td class='n g-met' data-label='Payment requirement met'><span class='fu-cc'><button class='fu-num' data-open='" + esc(code) + "' data-g='met' aria-label='" + q.met + " students'>" + q.met + "</button><span class='fu-bar2 green'" + (bar ? "" : " style='visibility:hidden'") + ">" + (bar && q.met ? "<i style='width:" + Math.round(q.met / q.all * 100) + "%'></i>" : "") + "</span></span></td>";
       };
       adminShell(
         "<div class='fu-sum'>" +
@@ -261,9 +270,9 @@
           var q = per[c.code];
           return "<tr class='fu-trow'><td data-label='Class'><button class='fu-cname' data-open='" + esc(c.code) + "' data-g='all'>" + esc(c.label) + "</button></td><td data-label='In-charge'>" + (c.incharge ? esc(c.incharge) : "<span class='bad'>No in-charge assigned</span>") + "</td>" +
             "<td class='n' data-label='Students'><b>" + q.all + "</b></td>" + callCell(c.code, q, true) +
-            cell(c.code, "hold", q.hold, "On hold") + cell(c.code, "met", q.met, "Payment requirement met") + cell(c.code, "admin", q.admin, "Pending administration") + "</tr>"; }).join("") +
+            cell(c.code, "hold", q.hold, "On hold") + metCell(c.code, q, true) + cell(c.code, "admin", q.admin, "Pending administration") + "</tr>"; }).join("") +
         "</tbody><tfoot><tr><td colspan='2'>School total</td><td class='n'>" + T.all + "</td>" + callCell("ALL", T, false) +
-        cell("ALL", "hold", T.hold, "On hold") + cell("ALL", "met", T.met, "Payment requirement met") + cell("ALL", "admin", T.admin, "Pending administration") + "</tr></tfoot></table></div>" +
+        cell("ALL", "hold", T.hold, "On hold") + metCell("ALL", T, false) + cell("ALL", "admin", T.admin, "Pending administration") + "</tr></tfoot></table></div>" +
         "<p class='fu-muted'>“Action pending by administration” is a separate queue, not a finished state. Students there are waiting for an administration decision.</p>" +
         (T.review ? "<p class='fu-muted'><b>" + T.review + "</b> student(s) have a state this page does not recognise. They are not counted in the groups above.</p>" : ""));
       $("fuTab").addEventListener("click", function (e) {
@@ -311,19 +320,17 @@
       kv("Last contacted", esc(p.lastContact)) + (queue ? "" : kv("Last remark", "<span id='fuLastRemark'>Loading…</span>")) +
       kv(p.nextLabel, esc(p.nextDate)) + kv("Call needed now", p.callNow ? (p.overdue ? "Yes — overdue" : "Yes") : "No") +
       (p.commit ? kv("Payment commitment", esc((p.commit.date || "") + (p.commit.amount != null ? " · " + money(p.commit.amount) : "") + (p.commit.note ? " · " + p.commit.note : ""))) : "") +
-      (dec ? kv("Administration decision", esc(dec.decision === "HOLD" ? "On hold until " + fmtD(dec.reviewOn) : "Amount to be paid " + money(dec.amount)) + (dec.note ? " — " + esc(dec.note) : "") + " (" + esc(dec.decidedBy) + ")") : "") +
+      (dec ? kv("Administration decision", esc(dec.decision === "HOLD" ? "On hold until " + fmtD(dec.reviewOn) + (dec.reason ? " · " + (FP.HOLD_LABEL[dec.reason] || dec.reason) : "") : "Amount to be paid " + money(dec.amount) + (dec.reviewOn ? " · follow-up " + fmtD(dec.reviewOn) : "")) + (dec.note ? " — " + esc(dec.note) : "") + " (" + esc(dec.decidedBy) + ")") : "") +
       kv("Sent to administration", yn(p.sentToAdmin)) + kv("Verification pending", yn(p.verifyPending)) +
       (a.hold ? kv("On hold until", esc(fmtD(a.hold.until)) + " — " + esc(a.hold.reason)) : "") +
       (a.override ? kv("Administration override", esc(OVR_LABEL[a.override.action] || a.override.action) + " — " + esc(a.override.reason)) : "") +
       (a.restriction ? kv("Restriction", esc(a.restriction.status)) : "") + "</div>" +
-      "<div class='fu-dsec'><h4>Payment summary</h4>" + kv("Payment requirement", esc(req)) + kv("Monthly minimum", money(a.minimum)) + kv("Paid in review period", money(a.paidInWindow)) + kv("Total outstanding", money(a.outstanding)) + kv("Last payment", r.lastPaymentDate ? esc(fmtD(r.lastPaymentDate)) : "None") +
-      "<details><summary>Detailed calculation</summary>" + kv("Priority fees pending", money(a.priorityBalance)) + kv("Deferrable fees pending", money(a.deferrableBalance)) +
-      Object.keys(a.byCode || {}).map(function (k) { return kv(k, money(a.byCode[k])); }).join("") + "</details>" +
-      "<details><summary>Technical detail (internal)</summary>" + kv("Stored requirement / action", esc(r.requirement) + " / " + esc(r.action)) + (a.reasonCode ? kv("Rule applied", esc(a.reasonCode)) : "") + kv("Workflow code", esc(p.code)) + "</details></div>" +
+      "<div class='fu-dsec' id='fuFeeSec'><h4>Fee summary</h4><div id='fuFee'><p class='fu-muted'>Loading…</p></div></div>" +
       "<div class='fu-dsec'><details><summary><b>More administration actions</b> (hold, override, restriction)</summary><div class='fu-act wrap'>" + adminBtns(r) + "</div><p class='fu-muted'>Restrictions need administrator approval. Nothing is applied automatically.</p></details></div>" +
       "<div class='fu-dsec'><h4>Follow-up history</h4><div id='fuHist'><p class='fu-muted'>Loading…</p></div></div>";
     var s = sheet("Student details", body);
     s.querySelector(".fu-sb").addEventListener("click", function (e) { var bt = e.target.closest && e.target.closest("[data-a]"); if (bt) rowAction(bt.getAttribute("data-a"), bt); });
+    loadFee(r, a);
     try {
       var h = await P.api("fuContactHistory", [uuid]);
       var items = h.map(contactItem);
@@ -340,6 +347,29 @@
       } catch (e2) { /* admin actions are a bonus; contacts still show */ }
       var host = $("fuHist"); if (host && STATE.detail === uuid) host.innerHTML = timeline(items);
     } catch (e) { var hh = $("fuHist"); if (hh) hh.innerHTML = "<p class='fu-muted'>" + esc(e.message || e) + "</p>"; var l2 = $("fuLastRemark"); if (l2) l2.textContent = "Not recorded"; }
+  }
+  // ---- fee picture for administrators (read-only; same figures as the fee ledger, so no need to leave this page) ----
+  function catName(c) { return FEE_NAMES[c] || c; }
+  function payCats(p) { return p.categories.length ? p.categories.map(function (c) { return catName(c.code) + (p.categories.length > 1 ? " " + money(c.amount) : ""); }).join(", ") : "Not allocated"; }
+  async function loadFee(r, a) {
+    var host = $("fuFee"); if (!host) return;
+    try {
+      var f = await P.api("fuAdminFeeDetail", [r.studentUuid]); if (STATE.detail !== r.studentUuid || !$("fuFee")) return;
+      var lp = f.lastPayment, req = r.requirement === "MET" ? "Met" : r.requirement === "NOT_MET" ? "Not met" : r.requirement === "VERIFY" ? "Needs checking" : "On hold";
+      var rowsHtml = function (n) { return f.payments.slice(0, n).map(function (p) {
+        return "<tr class='" + (p.void ? "void" : "") + "'><td>" + (p.date ? esc(fmtD(p.date)) : "<span class='bad'>No date</span>") + "</td><td>" + esc(p.receipt || "—") + "</td><td>" + esc(payCats(p)) + (p.void ? " <span class='fu-od'>CANCELLED</span>" : "") + "</td><td>" + esc(p.mode || "—") + "</td><td class='n'>" + money(p.amount) + "</td></tr>"; }).join(""); };
+      host.innerHTML =
+        "<div class='fu-fee3'><div><b>" + money(f.assigned) + "</b><span>Total assigned (" + esc(f.year) + ")</span></div><div><b class='ok'>" + money(f.paid) + "</b><span>Paid</span></div><div><b class='bad'>" + money(f.outstanding) + "</b><span>Outstanding</span></div></div>" +
+        kv("Last payment", lp ? esc(fmtD(lp.date)) + " · " + money(lp.amount) + " · " + esc(payCats(lp)) + (lp.mode ? " (" + esc(lp.mode) + ")" : "") : "No payment recorded") +
+        kv("Payment requirement", esc(req)) + (a.minimum ? kv("Monthly minimum / paid in review period", money(a.minimum) + " / " + money(a.paidInWindow)) : "") +
+        "<h5 class='fu-h5'>By fee type</h5><table class='fu-mt'><thead><tr><th>Fee type</th><th class='n'>Assigned</th><th class='n'>Paid</th><th class='n'>Balance</th></tr></thead><tbody>" +
+        f.byType.map(function (t) { return "<tr><td>" + esc(catName(t.code)) + "</td><td class='n'>" + money(t.assigned) + "</td><td class='n'>" + money(t.paid) + "</td><td class='n " + (t.balance > 0 ? "bad" : "") + "'>" + money(t.balance) + "</td></tr>"; }).join("") + "</tbody></table>" +
+        "<h5 class='fu-h5'>Payment history" + (f.payments.length ? " (" + f.payments.length + ")" : "") + "</h5>" +
+        (f.payments.length ? "<table class='fu-mt' id='fuPay'><thead><tr><th>Date</th><th>Receipt</th><th>Paid towards</th><th>Mode</th><th class='n'>Amount</th></tr></thead><tbody>" + rowsHtml(5) + "</tbody></table>" +
+          (f.payments.length > 5 ? "<button class='fu-btn' id='fuPayAll'>Show all " + f.payments.length + " payments</button>" : "") : "<p class='fu-muted'>No payments recorded.</p>") +
+        "<p><a class='fu-btn' href='fee-ledger-view.html?student=" + encodeURIComponent(f.studentId) + "&from=followup'>Open in Fee Management →</a></p>";
+      var all = $("fuPayAll"); if (all) all.addEventListener("click", function () { $("fuPay").querySelector("tbody").innerHTML = rowsHtml(f.payments.length); all.remove(); });
+    } catch (e) { var h2 = $("fuFee"); if (h2) h2.innerHTML = "<p class='fu-muted'>" + esc(e.message || e) + "</p>"; }
   }
   function adminBtns(r) {
     var u = esc(r.studentUuid), a = r.admin || {};

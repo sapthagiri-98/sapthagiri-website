@@ -59,6 +59,16 @@
       S.year = S.boot.currentYear || "";
       renderShell();
       loadClasses();
+      // Deep link (e.g. from Fee Follow-up): ?student=<student id>[&from=followup] opens that student's ledger directly. Read-only.
+      try {
+        var qs = new URLSearchParams(location.search), sid = qs.get("student");
+        if (qs.get("from") === "followup") {
+          var bk = document.createElement("a"); bk.href = "class-followup.html"; bk.textContent = "← Back to Fee Follow-up";
+          bk.style.cssText = "display:inline-block;margin:0 0 10px;font-weight:700;color:#800000;text-decoration:none";
+          $("view").insertBefore(bk, $("view").firstChild);
+        }
+        if (sid) openStudent(sid);
+      } catch (e2) { /* the normal search page still works */ }
     }).catch(function (e) {
       $("view").innerHTML = errorBox(e);
     });

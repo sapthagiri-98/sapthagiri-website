@@ -57,3 +57,13 @@ Implemented on `feature/followup-workflow-correction`. **Nothing has been applie
 - An administration "specify amount" becomes Met when allocated, non-void payments dated on/after the decision date total at least that amount (existing ledger only).
 - Existing active administrator holds (7 live) show as On hold; existing overrides (2 live) keep their meaning (call, or pause). Historical contacts are unchanged: undated REACHED/REFUSED rows count as Need a call, dated ones as On hold until their date.
 - Teachers see the administrator's specified amount and note (it is an instruction to relay); they still never see fee balances.
+
+---
+## Round 2 (administrator options, fee detail, overview layout) — branch `feature/followup-admin-options`
+Still NOT applied/deployed. The unapplied migration was amended (nothing in production to alter): `fu_admin_decisions` gains `reason_code`, and a REQUIRE_AMOUNT decision may now carry an optional follow-up date.
+
+- **Specify amount**: optional follow-up date (quick 1 week / 2 weeks / 1 month). With a date the case is On hold until that date, then returns to Need a call ON it; without a date the teacher is asked to call immediately. Becomes Met as soon as the ledger shows the amount paid.
+- **On hold**: short reasons (Recent substantial payment, Parent will meet the principal, Family hardship or emergency, Concession or fee adjustment under review, Other) + review date (quick 1 week / 1 / 2 / 3 months) + optional note. The teacher sees "no call for now (reason). Review on D."
+- **Fee detail for administrators**: new read-only `fuAdminFeeDetail` (management only): total assigned / paid / outstanding, by fee type, last payment (date, amount, category, mode), full payment history (cancelled payments shown but never counted). The old "Detailed calculation" and "Technical detail" blocks are removed. "Open in Fee Management" links to `fee-ledger-view.html?student=<id>&from=followup`; that page now opens the student directly and shows "← Back to Fee Follow-up" (read-only deep link, no fee logic changed).
+- **Overview**: vertical column lines, green bar for Payment requirement met (red and green bars both show the class share), no horizontal scroll or inner scroll area (checked at 1100/1280/1440/1920 px widths).
+- The local preview does not reproduce the Fee Management backend, so the "Open in Fee Management" page itself cannot load there (it needs the real fee API).
