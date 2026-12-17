@@ -161,6 +161,16 @@ describe('mounted page', () => {
     expect(document.querySelector('#hd-staff-b')!.textContent).toContain('holiday today'); expect(document.querySelector('#hd-staff-b')!.textContent).toContain('TOUR')
     expect(document.querySelector('#hd-cover-b')!.textContent).not.toContain('No absences'); expect(document.querySelector('#hd-att-b')!.textContent).toContain('TOUR')
   })
+  it('a Primary-only holiday still shows the High School staff and notes that Primary staff are not counted', async () => {
+    document.body.innerHTML = '<div id="view"></div>'
+    w.Portal = { esc: (s: any) => String(s ?? ''), api: async (fn: string, a: any[]) => {
+      if (fn === 'getHolidaysForDate') return { perClass: { Nursery: { reason: 'WARANGAL TOUR', blocksMorning: true, blocksAfternoon: true }, '3': { reason: 'WARANGAL TOUR', blocksMorning: true, blocksAfternoon: true } } }
+      return homeHandle(fn, a) } }
+    new Function('window', 'document', fs.readFileSync(path.join(root, 'home-dashboard.js'), 'utf8'))(w, document)
+    w.HomeDashboard.mount({ name: 'Admin', role: 'Management' }); await settle(); await settle()
+    const t = document.querySelector('#hd-staff-b')!.textContent || ''
+    expect(t).toContain('14staff'); expect(t).toContain('Primary holiday'); expect(t).toContain('WARANGAL TOUR'); expect(t).not.toContain('No staff attendance')
+  })
   it('on a Sunday the attendance card says there are no classes', async () => {
     now = new Date('2026-12-20T05:30:00Z'); await mount()
     expect(document.querySelector('#hd-att-b')!.textContent).toContain('No classes today'); expect(document.querySelector('#hd-att-b')!.textContent).toContain('Sunday')

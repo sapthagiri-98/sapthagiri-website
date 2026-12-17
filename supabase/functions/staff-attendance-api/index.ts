@@ -23,6 +23,7 @@
 // Deploy: Edge Functions → staff-attendance-api → Via Editor → paste → Deploy.
 // =========================================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { holidayCampuses, staffCampusMap, campusesOfStaff, holidayAppliesToStaff, type Campus } from "./holiday-scope.ts";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { persistSession: false }, db: { schema: "app" } });
 
@@ -199,14 +200,25 @@ type StaffHoliday = {
   afternoon: boolean;
 };
 
-async function staffHolidayMap(y: number, m0: number) {
+async function loadStaffHolidayRows(y: number, m0: number) {
   const start = isoKey(y, m0, 1), end = isoKey(y, m0, new Date(y, m0 + 1, 0).getDate());
-  const out: Record<string, StaffHoliday> = {};
   const { data, error } = await db.from("holidays")
-    .select("reason,date_from,date_to,session,applies_to_staff")
+    .select("reason,date_from,date_to,session,applies_to_staff,classes")
     .eq("applies_to_staff", true)
     .lte("date_from", end).gte("date_to", start);
   if (error) throw new Error(error.message);
+  return data || [];
+}
+/** campus of each teacher, from the timetable (classes they teach) */
+async function loadStaffCampuses() {
+  const { data } = await db.from("hw_timetable").select("class,teacher_name");
+  return staffCampusMap(data || []);
+}
+async function staffHolidayMap(y: number, m0: number, staffCampuses: Set<Campus> | null = null, rows?: any[]) {
+  const start = isoKey(y, m0, 1), end = isoKey(y, m0, new Date(y, m0 + 1, 0).getDate());
+  const out: Record<string, StaffHoliday> = {};
+  const data = (rows || await loadStaffHolidayRows(y, m0))
+    .filter((h: any) => holidayAppliesToStaff(holidayCampuses(h.classes), staffCampuses));   // Nursery–5 = Primary staff only, 6–10 = High School only, ALL = everyone
 
   (data || []).forEach((h: any) => {
     const rawSession = String(h.session || "").trim().toLowerCase();
@@ -1188,7 +1200,7 @@ async function getTimesheetData(name: string, month: string) {
   const { y, m0, from, to } = monthWindow(month);
   const byCode = groupPunchesByCode(await downloadPunches(from, to));
   const { byUser } = await resolvePunchesToUsers(byCode);   // history-safe: code -> real owner for each date
-  const holidays = await staffHolidayMap(y, m0);
+  const holidays = await staffHolidayMap(y, m0, campusesOfStaff(await loadStaffCampuses(), u.name));
   const mine: Record<string, string[]> = { ...(byUser[u.id] || {}) };
   const adjustments = await getAttendanceAdjustments(u.id, isoKey(y, m0, 1), isoKey(y, m0, new Date(y, m0 + 1, 0).getDate()));
   for (const r of adjustments) {
@@ -1223,7 +1235,10 @@ async function getManagementMonthlyBulkPayload(month: string) {
   const eligibleIds = await eligibleUserIdsForMonth(firstDate, lastDate);
   const eligibleStaff = staff.filter((st: any) => eligibleIds.has(Number(st.id)));
 
-  const holidays = await staffHolidayMap(y, m0);
+  const holidayRows = await loadStaffHolidayRows(y, m0);
+  const campusOf = await loadStaffCampuses();
+  const holidayMaps = new Map<string, Record<string, StaffHoliday>>();
+  const holidaysFor = async (name: string) => { const cs = campusesOfStaff(campusOf, name); const key = cs ? [...cs].sort().join("+") : "*"; if (!holidayMaps.has(key)) holidayMaps.set(key, await staffHolidayMap(y, m0, cs, holidayRows)); return holidayMaps.get(key)!; };
   const punches = groupPunchesByCode(await downloadPunches(from, to));   // ONE download for everyone
   const { byUser, unresolved } = await resolvePunchesToUsers(punches);    // history-safe resolution
   const { data: allAdjustments, error: adjustmentError } = await db.from("attendance_adjustments").select("*")
@@ -1240,7 +1255,8 @@ async function getManagementMonthlyBulkPayload(month: string) {
   for (let d = 1; d <= daysInMonth; d++) calendarMap[isoKey(y, m0, d)] = { Present: [], Late: [], Absent: [], HalfDay: [], Leave: [] };
 
   const summaryReport: any[] = [];
-  eligibleStaff.forEach((st: any) => {
+  for (const st of eligibleStaff) {
+    const holidays = await holidaysFor(st.name);
     const mine: Record<string, string[]> = { ...(byUser[st.id] || {}) };
     const staffAdjustments = Object.keys(adjustmentsByUserDate).filter((k) => k.startsWith(`${Number(st.id)}|`)).flatMap((k) => adjustmentsByUserDate[k]);
     for (const r of staffAdjustments) {
@@ -1282,7 +1298,7 @@ async function getManagementMonthlyBulkPayload(month: string) {
       };
       if (status.startsWith("Half Day"))      { calendarMap[k].HalfDay.push(meta); h++; }
       else if (status.startsWith("Late"))     { calendarMap[k].Late.push(meta);    l++; }
-      else if (status === "Present")          { calendarMap[k].Present.push(meta); p++; }
+      else if (status === "Present" || status === "Holiday Duty") { calendarMap[k].Present.push(meta); p++; }   // reported on a holiday = present, a working day for them
       else if (status === "Absent")           { calendarMap[k].Absent.push(meta);  a++; }
       else if (status === "Leave")            { calendarMap[k].Leave.push(meta);   lv++; }
     });
@@ -1292,7 +1308,7 @@ async function getManagementMonthlyBulkPayload(month: string) {
       s2In: st.shift.s2In, s2Out: st.shift.s2Out,
       present: p + l + h, absent: a, late: l, halfDay: h, leave: lv,
       totalLeaves: lv + a + (h * 0.5) + latePenalty });
-  });
+  }
 
   // surfaced, never silent: punches whose code has no assignment covering that date
   return {

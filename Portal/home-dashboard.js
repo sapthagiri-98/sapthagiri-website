@@ -62,6 +62,14 @@
   /* ---------------- 1. student attendance ---------------- */
   var schoolDay = true, closedReason = "", HOL = null;
   function holidays() { return HOL || (HOL = api("getHolidaysForDate", [NOW.date]).catch(function () { return { perClass: {} }; })); }
+  /* which campuses a holiday covers, from getHolidaysForDate().perClass (ALL = both) */
+  function holidayNote(h) {
+    var pc = (h && h.perClass) || {}, keys = Object.keys(pc).filter(function (k) { return pc[k] && (pc[k].blocksMorning || pc[k].blocksAfternoon); });
+    if (!keys.length) return "";
+    var cs = {}; keys.forEach(function (k) { if (k === "ALL") { cs.Primary = cs["High School"] = 1; } else { var c = L.campusOf(k); if (c) cs[c] = 1; } });
+    var names = []; if (cs.Primary) names.push("Primary"); if (cs["High School"]) names.push("High School");
+    return (names.length === 2 ? "" : names.join("") + " ") + "holiday \u00B7 " + holidayReason(h);
+  }
   function holidayReason(h) { var pc = (h && h.perClass) || {}, k = Object.keys(pc).filter(function (x) { return pc[x] && pc[x].reason; })[0]; return k ? pc[k].reason : ""; }
   function attendance() {
     return Promise.all([api("getClassAttendanceSummary", [NOW.date]), holidays()]).then(function (r) {
@@ -110,6 +118,7 @@
       var segs = [{ l: "On time", v: v.onTime.length, c: COL.ok }, { l: "Late", v: v.late.length, c: COL.late }, { l: "Absent / leave", v: v.absent.length, c: COL.bad }, { l: "Half day", v: v.halfDay.length, c: COL.half }];
       setBody("staff", "<div class='hd-staff'>" + donut(segs, String(v.total), "staff", 128) + legend(segs.map(function (s) { return { l: s.l, v: s.v, c: s.c }; })) + "</div>" +
         (v.notDue.length ? "<div class='hd-foot'><i class='material-icons'>schedule</i>" + v.notDue.length + " not due yet</div>" : ""));
+      holidays().then(function (h) { var n = NOW.weekday === 0 ? "" : holidayNote(h), b = $("hd-staff-b"); if (n && b) b.insertAdjacentHTML("beforeend", "<div class='hd-foot'><i class='material-icons'>beach_access</i>" + esc(n) + " \u2014 staff there are not counted</div>"); });
       cover();
     });
   }
