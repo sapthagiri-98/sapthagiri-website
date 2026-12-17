@@ -141,6 +141,7 @@
     if (act === "open") return openDetail(uuid);
     if (act === "log") return logDlg(r, reload);
     if (act === "hist") return showHistory(r);
+    var run = async function (fn, args, msg) { await P.api(fn, args); ACTIVITY_CACHE = null; toast(msg); await reload(); };
     var decide = async function (payload, msg) { await P.api("fuAdminDecide", [payload]); ACTIVITY_CACHE = null; toast(msg); await reload(); };
     var quick = function (list) { return "<div class='fu-quick'>" + list.map(function (q) { return "<button type='button' class='fu-btn' data-add='" + q[0] + "'>" + q[1] + "</button>"; }).join("") + "</div>"; };
     var wireQuick = function (d) { d.addEventListener("click", function (e) { var ad = e.target.closest && e.target.closest("[data-add]"); if (ad) d.querySelector("#d3").value = addDays(today(), +ad.getAttribute("data-add")); }); };

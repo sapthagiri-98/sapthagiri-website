@@ -227,6 +227,15 @@ describe('administration', () => {
     expect(T.tables.fu_admin_decisions.find((x: any) => x.student_uuid === 'u8')).toMatchObject({ decision: 'HOLD', reason_code: 'RECENT_PAYMENT', review_on: '2026-12-15', note: 'Parent abroad' })
     const t = await svc.handlers.fuAdminClass(['Nursery'], admin); expect(t.students.find((s: any) => s.name === 'Hari').workflow).toMatchObject({ group: 'HOLD', until: '2026-12-15' })
   })
+  it('older administrator actions (Hold) work for a Need a call student: no "run is not defined"', async () => {
+    await boot(admin); click('.fu-sc.g-call'); await settle()
+    const mani = Array.from(document.querySelectorAll('.fu-row')).find((r) => r.querySelector('.fu-name')!.textContent === 'Mani') as HTMLElement; mani.click(); await settle()
+    ;(q('.fu-sheet [data-a=hold]') as HTMLElement).click(); await tick()
+    setVal('#d1', '2027-01-01'); setVal('#d2', '2000 paid. Temporary hold.'); await save()
+    expect(lastToast()).toBe('Hold set.')
+    expect(T.tables.fu_holds.find((x: any) => x.reason === '2000 paid. Temporary hold.')).toMatchObject({ hold_until: '2027-01-01', active: true })
+    expect(T.state.writes.filter((x: string) => x.includes('fee_'))).toEqual([])
+  })
   it('student details: current situation, history with decisions, calculation kept, no phone numbers', async () => {
     await boot(admin); const cls = q('#fuCls') as HTMLSelectElement; click('.fu-sc.g-call'); await settle()
     const mani = Array.from(document.querySelectorAll('.fu-row')).find((r) => r.querySelector('.fu-name')!.textContent === 'Mani') as HTMLElement; mani.click(); await settle()
