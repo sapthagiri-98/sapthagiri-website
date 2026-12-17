@@ -1,0 +1,70 @@
+// SYNTHETIC DATA ONLY for the Management home dashboard (local preview + tests). Never a real person, student or record.
+// Answers the same read-only APIs the real dashboard calls, in the same response shapes.
+const CLASSES = ['Nursery', 'LKG', 'UKG', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+const SUBJECTS = ['Telugu', 'English', 'Maths', 'Science', 'Social', 'Hindi', 'EVS', 'Drawing']
+const STAFF = ['Anil Kumar', 'Bhavani Devi', 'Chandra Sekhar', 'Divya Reddy', 'Eswar Rao', 'Farida Begum', 'Gopal Reddy', 'Haritha Rani', 'Indira Devi', 'Jagan Mohan', 'Kavitha Rao', 'Lakshmi Prasanna', 'Madhavi Latha', 'Naresh Goud']
+const hash = (s: string) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h }
+const isoDow = (d: string) => new Date(d + 'T00:00:00Z').getUTCDay()
+
+export function classAttendanceSummary(date: string, isToday: boolean) {
+  return CLASSES.map((c, i) => {
+    const total = 14 + (i % 5) * 2
+    const past = (n: number) => Math.max(total - 4, total - 1 - (hash(date + c + n) % 4))
+    const morning = isToday ? (c === '3' || c === '8' ? { total, present: 0, status: 'Pending' } : { total, present: past(1), status: 'Completed' }) : { total, present: past(1), status: 'Completed' }
+    const afternoon = isToday ? (i < 2 ? { total, present: past(2), status: 'Completed' } : { total, present: 0, status: 'Pending' }) : { total, present: past(2), status: 'Completed' }
+    return { className: c, morning, afternoon }
+  })
+}
+
+/* shape of getManagementMonthlyBulkPayload().calendarMap[today]: the server judges the day as if it were already over */
+export function staffToday() {
+  const row = (name: string, extra: any = {}) => ({ name, designation: 'Teacher', shiftType: 'SINGLE', s1In: '08:00', s1Out: '16:30', s2In: null, s2Out: null, in1: '-', out1: '-', in2: '-', out2: '-', lateByMinutes: 0, ...extra })
+  const dual = { shiftType: 'DUAL', s1In: '08:00', s1Out: '12:30', s2In: '13:30', s2Out: '17:00' }
+  return {
+    Present: [0, 1, 2, 3, 4, 5, 6].map((i) => row(STAFF[i], { in1: '07:5' + (i % 10) })),
+    Late: [row(STAFF[7], { in1: '08:25', lateByMinutes: 25, status: 'Late' }), row(STAFF[8], { in1: '08:40', lateByMinutes: 40, status: 'Late' }), row(STAFF[9], { in1: '08:20', lateByMinutes: 20, status: 'Late' })],
+    // would be "Half Day" on the server (afternoon punches missing) — the dashboard must NOT call it a half day before 17:00
+    HalfDay: [row(STAFF[10], { ...dual, in1: '07:58', out1: '12:35', status: 'Half Day' }), row(STAFF[11], { ...dual, in1: '08:05', out1: '12:40', status: 'Half Day' })],
+    Absent: [row(STAFF[12], { status: 'Absent' }), row(STAFF[13], { status: 'Absent' })],
+    Leave: [],
+  }
+}
+export function staffPayload(date: string) {
+  const dir = STAFF.map((n, i) => ({ userId: i + 1, name: n, designation: 'Teacher' }))
+  return { success: true, calendarMap: { [date]: staffToday() }, summaryReport: [], staffDirectory: dir }
+}
+
+export function timetableGrid(campus: string) {
+  const high = campus === 'High', cls = CLASSES.filter((c) => (['6', '7', '8', '9', '10'].includes(c)) === high), periods = high ? 9 : 8
+  return { campus, periods, rows: cls.map((c, ci) => ({ class: c, cells: Array.from({ length: periods }, (_, p) => ({ period_no: p + 1, subject: SUBJECTS[(ci + p) % SUBJECTS.length], teacher: STAFF[(ci * 3 + p * 5 + (high ? 2 : 0)) % STAFF.length], phone: '', isActivity: false })) })) }
+}
+
+export function dailyCollection(date: string) {
+  const rows = [['Nursery', 'Cash', 4000], ['2', 'UPI', 3500], ['4', 'UPI', 12000], ['6', 'Cash', 6500], ['9', 'Bank', 18000], ['10', 'UPI', 5000]].map((r, i) => ({ className: r[0], mode: r[1], amount: r[2], receiptId: 'R-' + (900 + i), name: 'Student ' + i }))
+  return { date, rows }
+}
+export const examsFor = (_d: string) => [
+  { gradeLabel: 'Class 4', grade: '4', subject: 'Maths', examName: 'FA-2', marks: 25 }, { gradeLabel: 'Class 4', grade: '4', subject: 'Telugu', examName: 'FA-2', marks: 25 },
+  { gradeLabel: 'Class 8', grade: '8', subject: 'Science', examName: 'FA-2', marks: 50 }, { gradeLabel: 'Class 10', grade: '10', subject: 'Social', examName: 'Pre-Final', marks: 80 },
+  { gradeLabel: 'UKG', grade: 'UKG', subject: 'English', examName: 'Oral Test', marks: 10 },
+]
+export const syllabusRows = () => ([
+  ['10', 'Maths', STAFF[3], 82, 58], ['9', 'Science', STAFF[5], 74, 52], ['8', 'Social', STAFF[1], 66, 49], ['7', 'English', STAFF[6], 60, 46], ['5', 'EVS', STAFF[9], 58, 44],
+  ['4', 'Telugu', STAFF[2], 55, 43], ['6', 'Maths', STAFF[3], 64, 55], ['3', 'English', STAFF[0], 50, 40], ['2', 'Maths', STAFF[7], 48, 38], ['1', 'Telugu', STAFF[8], 40, 31],
+  ['9', 'Maths', STAFF[4], 70, 69],
+]).map((r) => ({ classCode: r[0], subject: r[1], teacher: r[2], expectedPct: r[3], actualPct: r[4], gapPts: Number(r[4]) - Number(r[3]), status: Number(r[4]) - Number(r[3]) < -10 ? 'BEHIND' : 'ON_TRACK' }))
+
+export function homeHandle(fn: string, a: any[]): any | undefined {
+  const real = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
+  switch (fn) {
+    case 'getClassAttendanceSummary': { const d = String(a[0]); return isoDow(d) === 0 ? [] : classAttendanceSummary(d, d === real) }
+    case 'getHolidaysForDate': return { perClass: {} }
+    case 'getManagementMonthlyBulkPayload': return staffPayload(real)
+    case 'ttGetGrid': return timetableGrid(String(a[0]))
+    case 'feeBootstrap': return { currentYear: '2026-27' }
+    case 'feeDailyCollection': return dailyCollection(String(a[0]))
+    case 'getAdminExamsForDate': return examsFor(String(a[0]))
+    case 'rdSyllabus': return { available: true, rows: syllabusRows(), totals: {} }
+  }
+  return undefined
+}

@@ -325,7 +325,9 @@
     var items = _visibleMenu(session);
     var eff = _groupOf(activeId) || activeId; // sub-tab pages highlight their group's sidebar item
     var side = document.getElementById("nav");
-    if (side) side.innerHTML = '<div class="pv2-sidebar-inner"><div class="pv2-sidebar-title">Portal Modules</div>' + items.map(function (m) { return '<a class="pv2-navitem ' + (m.id === eff ? "active" : "") + '" href="' + _href(m) + '"><i class="material-icons">' + m.icon + '</i><span>' + m.label + '</span>' + (m.soon ? '<em class="pv2-soon">Soon</em>' : "") + '</a>'; }).join("") + '</div>';
+    /* Management gets a "Dashboard" entry at the top of the sidebar so the new overview home is always one click away. */
+    var homeLink = session.role === "Management" ? '<a class="pv2-navitem ' + (activeId === "home" ? "active" : "") + '" href="dashboard.html"><i class="material-icons">space_dashboard</i><span>Dashboard</span></a>' : "";
+    if (side) side.innerHTML = '<div class="pv2-sidebar-inner"><div class="pv2-sidebar-title">Portal Modules</div>' + homeLink + items.map(function (m) { return '<a class="pv2-navitem ' + (m.id === eff ? "active" : "") + '" href="' + _href(m) + '"><i class="material-icons">' + m.icon + '</i><span>' + m.label + '</span>' + (m.soon ? '<em class="pv2-soon">Soon</em>' : "") + '</a>'; }).join("") + '</div>';
     var mob = document.getElementById("mobileNav");
     var SHORT = { home: "Home", attendance: "Attendance", homework: "Homework", schedule: "Schedule", attlog: "My Log", stafftrack: "Staff", holidays: "Holidays", syllabus: "Syllabus", exams: "Exams", examstrack: "Exam Track", fees: "Fees", feemgmt: "Fee Mgmt", studentmgmt: "Students", usermgmt: "Users", payroll: "Payroll", timetable: "Timetable", followup: "Follow-up" };
     // Mobile bottom navigation: a permanent "Home" (dashboard launcher) followed

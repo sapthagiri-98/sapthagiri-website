@@ -11,6 +11,13 @@
 (function () {
   "use strict";
   var P = window.Portal;
+  /* Management lands on the overview dashboard (with the normal left sidebar). Everyone else keeps the module launcher below. */
+  var pre = P.Session.get();
+  if (pre && pre.role === "Management" && window.HomeDashboard && window.HomeLogic) {
+    var ms = P.bootPage("home");
+    if (ms) window.HomeDashboard.mount(ms);
+    return;
+  }
   var session = P.bootDashboard();
   if (!session) return; // bootDashboard already redirected to login
 

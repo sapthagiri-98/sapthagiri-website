@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 import { makeFuDb } from '../Portal/tests/helpers/fudb'
 import { createFollowupService } from '../supabase/functions/followup-api/followup-service'
 import { synthetic, TODAY } from './followup-synthetic'
+import { homeHandle } from './home-synthetic'
 
 const PORTAL = path.resolve(__dirname, '../Portal')
 const PORT = Number(process.env.PORT || 8790)
@@ -46,6 +47,7 @@ async function handle(b: any, token: string) {
   }
   const who = sessions.get(token)
   if (!who) throw new Error('Not signed in or session expired.')
+  { const h = who.role === 'Management' ? homeHandle(fn, a) : undefined; if (h !== undefined) return h }   // Management home dashboard (synthetic)
   if (FU.has(fn)) return (svc.handlers as any)[fn](a, who.role === 'Management' ? { name: 'Principal', role: 'Management' } : who)
   throw new Error('This page needs data that the synthetic local preview does not provide (' + fn + ').')
 }
