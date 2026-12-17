@@ -48,19 +48,23 @@
 
   /* ---------------- section frame ---------------- */
   function card(id, icon, title, href, span, meta) {
-    return "<section class='hd-card " + (span || "") + "' id='hd-" + id + "'><header><h3><i class='material-icons'>" + icon + "</i>" + esc(title) + "</h3><div class='hd-meta'>" + (meta || "") + (href ? "<a href='" + esc(href) + "' class='hd-open' title='Open module'>Open<i class='material-icons'>arrow_forward</i></a>" : "") + "</div></header><div class='hd-body' id='hd-" + id + "-b'><div class='hd-skel'><i></i><i></i><i></i></div></div></section>";
+    return "<section class='hd-card " + (span || "") + "' id='hd-" + id + "'><header><h3><i class='material-icons'>" + icon + "</i>" + esc(title) + "</h3><div class='hd-meta'>" + (meta || "") + (href ? "<a href='" + esc(href) + "' class='hd-open' title='Open module'>Open<i class='material-icons'>arrow_forward</i></a>" : "") + "</div></header><div class='hd-body' id='hd-" + id + "-b'>" + LOADING + "</div></section>";
   }
   function setBody(id, html) { var b = $("hd-" + id + "-b"); if (b) b.innerHTML = html; }
+  var LOADING = "<div class='hd-skel' role='status' aria-label='Loading'><i></i><i></i><i></i></div>";
   function fail(id, e, retry) {
-    setBody(id, "<div class='hd-err'><i class='material-icons'>cloud_off</i><span>" + esc((e && e.message) || "Not available right now") + "</span><button type='button' data-retry='" + id + "'>Retry</button></div>");
-    var b = $("hd-" + id + "-b"), btn = b && b.querySelector("[data-retry]"); if (btn) btn.addEventListener("click", function () { setBody(id, "<div class='hd-skel'><i></i><i></i><i></i></div>"); retry(); });
+    var raw = String((e && e.message) || ""), unknown = /unknown function/i.test(raw);
+    setBody(id, "<div class='hd-err' title='" + esc(raw) + "'><i class='material-icons'>cloud_off</i><span>" + (unknown ? "This section isn't available yet" : "Couldn't load this section") + "</span>" + (unknown ? "" : "<button type='button' data-retry='" + id + "'>Retry</button>") + "</div>");
+    var b = $("hd-" + id + "-b"), btn = b && b.querySelector("[data-retry]"); if (btn) btn.addEventListener("click", function () { setBody(id, LOADING); retry(); });
   }
   function guard(id, fn) { return function () { try { return Promise.resolve(fn()).catch(function (e) { fail(id, e, guard(id, fn)); }); } catch (e) { fail(id, e, guard(id, fn)); return Promise.resolve(); } }; }
 
   /* ---------------- 1. student attendance ---------------- */
-  var schoolDay = true, closedReason = "";
+  var schoolDay = true, closedReason = "", HOL = null;
+  function holidays() { return HOL || (HOL = api("getHolidaysForDate", [NOW.date]).catch(function () { return { perClass: {} }; })); }
+  function holidayReason(h) { var pc = (h && h.perClass) || {}, k = Object.keys(pc).filter(function (x) { return pc[x] && pc[x].reason; })[0]; return k ? pc[k].reason : ""; }
   function attendance() {
-    return Promise.all([api("getClassAttendanceSummary", [NOW.date]), api("getHolidaysForDate", [NOW.date]).catch(function () { return { perClass: {} }; })]).then(function (r) {
+    return Promise.all([api("getClassAttendanceSummary", [NOW.date]), holidays()]).then(function (r) {
       var hol = r[1] || { perClass: {} }, all = (hol.perClass || {}).ALL;
       schoolDay = NOW.weekday !== 0 && !(all && all.blocksMorning && all.blocksAfternoon);
       closedReason = NOW.weekday === 0 ? "Sunday" : (all && all.reason) || "Holiday";
@@ -69,6 +73,7 @@
       var rows = ["Primary", "High School"].map(function (name) {
         var c = v.campuses[name];
         function cell(s) {
+          if (s.holiday) return "<td class='hd-dim'><i class='material-icons hd-hi'>beach_access</i>Holiday \u00B7 " + esc(s.holiday) + "</td>";
           if (!s.classes) return "<td class='hd-dim'>\u2014</td>";
           if (s.notStarted) return "<td class='hd-dim'>Not started</td>";
           var head = "<div class='hd-cellh'><b>" + (s.pct == null ? "\u2014" : s.pct + "%") + "</b><span>" + s.done + "/" + s.classes + " classes</span></div>";
@@ -98,7 +103,10 @@
     return api("getManagementMonthlyBulkPayload", [NOW.month]).catch(function (e) { fail("cover", new Error("Needs today's staff attendance"), cover); throw e; }).then(function (res) {
       var map = (res && res.calendarMap && res.calendarMap[NOW.date]) || {}, v = L.staffView(map, NOW.minutes);
       STATE.staff = { v: v, names: ((res && res.staffDirectory) || []).map(function (x) { return x.name; }) };
-      if (NOW.weekday === 0 || !v.total && !v.notDue.length) { setBody("staff", "<div class='hd-na'>No staff scheduled today</div>"); cover(); return; }
+      if (NOW.weekday === 0 || !v.total && !v.notDue.length) {
+        return holidays().then(function (h) { var why = NOW.weekday === 0 ? "Sunday" : holidayReason(h);
+          STATE.staff.empty = true; setBody("staff", "<div class='hd-na'>" + (why ? "No staff attendance \u2014 holiday today<br><b>" + esc(why) + "</b>" : "No staff attendance recorded yet today") + "</div>"); return cover(); });
+      }
       var segs = [{ l: "On time", v: v.onTime.length, c: COL.ok }, { l: "Late", v: v.late.length, c: COL.late }, { l: "Absent / leave", v: v.absent.length, c: COL.bad }, { l: "Half day", v: v.halfDay.length, c: COL.half }];
       setBody("staff", "<div class='hd-staff'>" + donut(segs, String(v.total), "staff", 128) + legend(segs.map(function (s) { return { l: s.l, v: s.v, c: s.c }; })) + "</div>" +
         (v.notDue.length ? "<div class='hd-foot'><i class='material-icons'>schedule</i>" + v.notDue.length + " not due yet</div>" : ""));
@@ -107,7 +115,7 @@
   }
   function cover() {
     var s = STATE.staff; if (!s) return Promise.resolve();
-    if (NOW.weekday === 0) { setBody("cover", "<div class='hd-na'>No classes today</div>"); return Promise.resolve(); }
+    if (s.empty) { setBody("cover", "<div class='hd-na'>No staff attendance today</div>"); return Promise.resolve(); }
     var absent = s.v.absent;
     if (!absent.length) { setBody("cover", "<div class='hd-allok big'><i class='material-icons'>check_circle</i>No absences \u2014 no cover needed</div>"); return Promise.resolve(); }
     return Promise.all(["Primary", "High"].map(function (c) { return api("ttGetGrid", [c, NOW.weekday]).then(function (g) { return (g && g.rows) || []; }).catch(function () { return null; }); })).then(function (g) {
@@ -149,16 +157,17 @@
   /* ---------------- 6. syllabus ---------------- */
   var SYL_ALL = false;
   function syllabus() {
-    return api("rdSyllabus", []).then(function (s) {
-      if (!s || s.available === false) { setBody("syl", "<div class='hd-na'>Lesson targets are not set yet</div>"); return; }
-      var v = L.syllabusView(s.rows || []);
-      if (!v.rows.length) { setBody("syl", "<div class='hd-allok big'><i class='material-icons'>check_circle</i>No class is clearly behind its plan</div>"); return; }
+    return api("getManagementTimelineAuditReport", []).then(function (rep) {
+      var v = L.syllabusView(rep || [], NOW.date);
+      if (!v.tracked) { setBody("syl", "<div class='hd-na'>No lessons have a target month yet</div>"); return; }
+      if (!v.rows.length) { setBody("syl", "<div class='hd-allok big'><i class='material-icons'>check_circle</i>Every lesson due so far is completed</div>"); return; }
       draw(v);
     });
     function draw(v) {
       var rows = SYL_ALL ? v.rows : v.rows.slice(0, 8);
-      setBody("syl", "<table class='hd-tbl hd-syl'><thead><tr><th>Class</th><th>Subject</th><th>Teacher</th><th>Done vs due</th><th class='r'>Behind</th></tr></thead><tbody>" + rows.map(function (r) {
-        return "<tr><th>" + esc(L.shortClass(r.classCode)) + "</th><td>" + esc(r.subject) + "</td><td class='hd-dim'>" + esc(r.teacher || "Unassigned") + "</td><td><div class='hd-dd'>" + bar(r.actualPct, r.expectedPct, COL.bad) + "<span>" + Math.round(r.actualPct) + "% / " + Math.round(r.expectedPct) + "%</span></div></td><td class='r'><b class='hd-bad'>" + Math.abs(Math.round(r.gapPts)) + " pts</b></td></tr>";
+      setBody("syl", "<table class='hd-tbl hd-syl'><thead><tr><th>Class</th><th>Subject</th><th>Teacher</th><th>Due lessons done</th><th class='r'>Overdue</th></tr></thead><tbody>" + rows.map(function (r) {
+        var p = Math.round(r.doneDue / r.due * 100);
+        return "<tr><th>" + esc(L.shortClass(r.classCode)) + "</th><td>" + esc(r.subject) + "</td><td class='hd-dim'>" + esc(r.teacher || "Unassigned") + "</td><td><div class='hd-dd'>" + bar(p, null, COL.late) + "<span>" + r.doneDue + " of " + r.due + "</span></div></td><td class='r'><b class='hd-bad'>" + r.overdue + "</b><span class='hd-since'> since " + esc(r.since) + "</span></td></tr>";
       }).join("") + "</tbody></table>" + (v.rows.length > 8 ? "<button type='button' class='hd-more' id='hd-synmore'>" + (SYL_ALL ? "Show fewer" : "Show all " + v.rows.length) + "</button>" : ""));
       var b = $("hd-synmore"); if (b) b.addEventListener("click", function () { SYL_ALL = !SYL_ALL; draw(v); });
     }
@@ -169,7 +178,7 @@
   function run(ids) { ids.forEach(function (id) { guard(id, LOADERS[id])(); }); }
   function stamp() { var e = $("hd-upd"); if (e) e.textContent = "Updated " + hhmm(NOW.minutes); }
   function refresh(all) {
-    NOW = L.istNow(); stamp();
+    NOW = L.istNow(); HOL = null; stamp();
     var head = $("hd-hello"); if (head) head.textContent = greeting(NOW.minutes) + ", " + STATE.first;
     run(all ? ["att", "staff", "fees", "exams", "syl"] : ["att", "staff", "fees", "exams"]);
   }
@@ -183,7 +192,7 @@
       card("fees", "account_balance_wallet", "Fees & follow-up", "class-followup.html", "w7") +
       card("exams", "emoji_events", "Exams today", "examinations.html", "w5") +
       card("cover", "swap_horiz", "Classes needing cover", "timetable.html", "w7") +
-      card("syl", "fact_check", "Syllabus behind plan", "syllabus.html", "w12") + "</div></div>";
+      card("syl", "fact_check", "Syllabus overdue", "syllabus.html", "w12") + "</div></div>";
     stamp(); $("hd-ref").addEventListener("click", function () { refresh(true); });
     run(["att", "staff", "fees", "exams", "syl"]);
     clearInterval(STATE.timer); STATE.timer = setInterval(function () { refresh(false); }, 5 * 60 * 1000);

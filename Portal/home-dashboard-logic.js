@@ -51,12 +51,12 @@
     var per = (holidays && holidays.perClass) || {};
     var campuses = { "Primary": mk(), "High School": mk() };
     function mk() { return { morning: sess(), afternoon: sess() }; }
-    function sess() { return { classes: 0, done: 0, present: 0, students: 0, pending: [], holiday: false }; }
+    function sess() { return { classes: 0, done: 0, present: 0, students: 0, pending: [], blocked: 0, reason: "" }; }
     (summary || []).forEach(function (r) {
       var cp = campuses[campusOf(r.className)], h = per[r.className] || per.ALL || null;
       [["morning", "blocksMorning"], ["afternoon", "blocksAfternoon"]].forEach(function (pair) {
         var s = cp[pair[0]], row = r[pair[0]] || { total: 0, present: 0, status: "" };
-        if (h && h[pair[1]]) { return; }                                   // holiday for this session: class not expected
+        if (h && h[pair[1]]) { s.blocked++; s.reason = S(h.reason) || "Holiday"; return; }   // holiday for this session: class not expected
         s.classes++;
         if (S(row.status) === "Completed") { s.done++; s.present += N(row.present); s.students += N(row.total); }
         else s.pending.push(r.className);
@@ -71,7 +71,7 @@
         s.pending.sort(byGrade);
         var started = isSchoolDay && nowMin >= from[k];
         o[k] = { classes: s.classes, done: s.done, pct: pct(s.present, s.students), present: s.present, students: s.students,
-          pending: started ? s.pending.slice() : [], notStarted: !started && s.done === 0 && s.classes > 0, allDone: s.classes > 0 && s.done === s.classes };
+          holiday: s.classes === 0 && s.blocked > 0 ? s.reason : "", pending: started ? s.pending.slice() : [], notStarted: !started && s.done === 0 && s.classes > 0, allDone: s.classes > 0 && s.done === s.classes };
         out.total[k].present += s.present; out.total[k].students += s.students;
         out.total.all.present += s.present; out.total.all.students += s.students;
       });
@@ -178,14 +178,29 @@
     return out.sort(function (a, b) { return b.periods - a.periods; });
   }
 
-  /* ---------------------------------------------------------------- 6. syllabus lagging */
-  /* rows = rdSyllabus().rows (class-subject with expected vs actual %). Only clearly behind ones are listed. */
-  function syllabusView(rows) {
-    var behind = (rows || []).filter(function (r) { return r.status === "BEHIND"; });
-    behind.sort(function (a, b) { return N(a.gapPts) - N(b.gapPts); });                    // most behind first
-    var teachers = {};
-    behind.forEach(function (r) { var t = S(r.teacher) || "Unassigned"; (teachers[t] = teachers[t] || { teacher: t, n: 0, worst: 0 }); teachers[t].n++; teachers[t].worst = Math.min(teachers[t].worst, N(r.gapPts)); });
-    return { rows: behind, total: (rows || []).length, teachers: Object.keys(teachers).map(function (k) { return teachers[k]; }).sort(function (a, b) { return a.worst - b.worst; }) };
+  /* ---------------------------------------------------------------- 6. syllabus behind plan */
+  /* report = getManagementTimelineAuditReport() rows: { grade, subject, teacherName, lessonsList:[{ type, targetMonth, completed }] }.
+     Same rule as the Syllabus Tracker: a lesson is behind when its target month (academic year June→May) has passed and it is not completed. */
+  var ACAD = ["june", "july", "august", "september", "october", "november", "december", "january", "february", "march", "april", "may"];
+  var A3 = { jan: "january", feb: "february", mar: "march", apr: "april", may: "may", jun: "june", jul: "july", aug: "august", sep: "september", oct: "october", nov: "november", dec: "december" };
+  function monthIdx(v) { var k = S(v).toLowerCase().replace(/[^a-z]/g, ""); if (!k) return -1; var i = ACAD.indexOf(k); return i >= 0 ? i : ACAD.indexOf(A3[k.substring(0, 3)] || ""); }
+  function curMonthIdx(isoDate) { return (parseInt(S(isoDate).slice(5, 7), 10) - 1 + 7) % 12; }       // Jan -> 7 ... Dec -> 6, Jun -> 0
+  function monthLabel(i) { return ACAD[i] ? ACAD[i].charAt(0).toUpperCase() + ACAD[i].slice(1, 3) : ""; }
+  function syllabusView(report, todayIso) {
+    var cur = curMonthIdx(todayIso), rows = [], tracked = 0;
+    (report || []).forEach(function (r) {
+      var due = 0, overdue = 0, oldest = 99;
+      (r.lessonsList || []).forEach(function (l) {
+        if (l.type === "SpokenEnglish") return;                                              // day-wise programme: no target month
+        var mi = monthIdx(l.targetMonth); if (mi < 0 || mi >= cur) return;                    // not due yet (or no target month)
+        due++; var done = l.completed === true || S(l.completed).toLowerCase() === "true";
+        if (!done) { overdue++; oldest = Math.min(oldest, mi); }
+      });
+      if (due) tracked++;
+      if (overdue) rows.push({ classCode: S(r.grade), subject: S(r.subject), teacher: S(r.teacherName), due: due, overdue: overdue, doneDue: due - overdue, since: monthLabel(oldest), oldest: oldest });
+    });
+    rows.sort(function (a, b) { return b.overdue - a.overdue || a.oldest - b.oldest || byGrade(a.classCode, b.classCode); });
+    return { rows: rows, tracked: tracked };
   }
 
   window.HomeLogic = {

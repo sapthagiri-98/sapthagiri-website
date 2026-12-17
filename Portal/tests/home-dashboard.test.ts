@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { homeHandle, staffToday, classAttendanceSummary, timetableGrid, syllabusRows } from '../../scripts/home-synthetic.ts'
+import { homeHandle, staffToday, classAttendanceSummary, timetableGrid, syllabusReport } from '../../scripts/home-synthetic.ts'
 
 const root = path.resolve(__dirname, '..')
 const w: any = window
@@ -87,14 +87,20 @@ describe('fees, exams and syllabus reshaping', () => {
     const v = L.examsView([{ gradeLabel: 'Class 4', subject: 'Maths', examName: 'FA-2' }, { gradeLabel: 'Class 4', subject: 'Telugu', examName: 'FA-2' }, { gradeLabel: 'UKG', subject: 'English', examName: 'Oral' }])
     expect(v.map((x: any) => x.cls)).toEqual(['UKG', 'Class 4']); expect(v[1].subjects).toEqual(['Maths', 'Telugu'])
   })
-  it('syllabus lists only clearly-behind class-subjects, most behind first', () => {
-    const v = L.syllabusView(syllabusRows()); expect(v.rows.every((r: any) => r.status === 'BEHIND')).toBe(true)
-    expect(v.rows[0].gapPts).toBeLessThanOrEqual(v.rows[1].gapPts); expect(v.rows.some((r: any) => r.subject === 'Maths' && r.classCode === '9')).toBe(false)
+  it('syllabus: only lessons whose target month has passed and are not completed count as overdue (the Syllabus Tracker rule)', () => {
+    const v = L.syllabusView(syllabusReport(), '2026-12-17')                       // December: June–November are due
+    expect(v.rows.map((r: any) => r.classCode + r.subject).sort()).toEqual(['10Maths', '4Telugu', '5EVS', '7English', '8Social', '9Science'])   // most overdue first; classes 6 and 3 are on track
+    expect(v.rows[0]).toMatchObject({ due: 12, overdue: 5, doneDue: 7, since: 'Jul' })
+    expect(v.rows.every((r: any) => r.overdue > 0 && r.doneDue + r.overdue === r.due)).toBe(true)
+  })
+  it('syllabus: months run June→May, so in February December and January are due too, and Spoken English never counts', () => {
+    const rep = [{ grade: '5', subject: 'EVS', teacherName: 'T', lessonsList: [{ type: 'Manual', targetMonth: 'January', completed: false }, { type: 'Manual', targetMonth: 'february', completed: false }, { type: 'SpokenEnglish', targetMonth: 'July', completed: false }, { type: 'Manual', targetMonth: 'Dec', completed: true }] }]
+    expect(L.syllabusView(rep, '2027-02-10').rows[0]).toMatchObject({ due: 2, overdue: 1 })          // Jan overdue; Feb is the current month (not yet due); Dec done
   })
 })
 
 describe('mounted page', () => {
-  const READ_ONLY = new Set(['getClassAttendanceSummary', 'getHolidaysForDate', 'getManagementMonthlyBulkPayload', 'ttGetGrid', 'feeBootstrap', 'feeDailyCollection', 'getAdminExamsForDate', 'rdSyllabus', 'fuAdminOverview'])
+  const READ_ONLY = new Set(['getClassAttendanceSummary', 'getHolidaysForDate', 'getManagementMonthlyBulkPayload', 'ttGetGrid', 'feeBootstrap', 'feeDailyCollection', 'getAdminExamsForDate', 'getManagementTimelineAuditReport', 'fuAdminOverview'])
   let calls: string[], fail: Set<string>, now: Date
   const settle = () => new Promise((r) => setTimeout(r, 60))
   async function mount() {
@@ -111,19 +117,49 @@ describe('mounted page', () => {
   it('shows every section and calls only read-only APIs', async () => {
     await mount()
     const t = document.body.textContent || ''
-    for (const h of ['Student attendance', 'Staff today', 'Fees & follow-up', 'Exams today', 'Classes needing cover', 'Syllabus behind plan']) expect(t).toContain(h)
+    for (const h of ['Student attendance', 'Staff today', 'Fees & follow-up', 'Exams today', 'Classes needing cover', 'Syllabus overdue']) expect(t).toContain(h)
     expect(new Set(calls).size).toBeGreaterThan(5); expect(calls.every((c) => READ_ONLY.has(c))).toBe(true)
     expect(document.querySelector('#hd-staff-b')!.textContent).toMatch(/On time\s*9/); expect(document.querySelector('#hd-staff-b')!.textContent).toMatch(/Half day\s*0/)
     expect(t).toContain('Madhavi Latha'); expect(t).toContain('Follow-up overdue')
   })
   it('one failing source shows a retry in its own card and leaves the rest intact', async () => {
-    fail.add('rdSyllabus'); await mount()
-    expect(document.querySelector('#hd-syl-b')!.textContent).toContain('boom rdSyllabus'); expect(document.querySelector('#hd-syl-b [data-retry]')).toBeTruthy()
+    fail.add('getManagementTimelineAuditReport'); await mount()
+    expect(document.querySelector('#hd-syl-b')!.textContent).toContain("Couldn't load"); expect(document.querySelector('#hd-syl-b [data-retry]')).toBeTruthy()
     expect(document.querySelector('#hd-exams-b')!.textContent).toContain('Oral Test')
   })
   it('a failing staff source also explains the cover card instead of leaving it blank', async () => {
     fail.add('getManagementMonthlyBulkPayload'); await mount()
-    expect(document.querySelector('#hd-staff-b')!.textContent).toContain('boom'); expect(document.querySelector('#hd-cover-b')!.textContent).toMatch(/staff attendance|Retry/)
+    expect(document.querySelector('#hd-staff-b')!.textContent).toContain("Couldn't load"); expect(document.querySelector('#hd-cover-b')!.textContent).toMatch(/staff attendance|Retry/)
+  })
+  it('a source that is not deployed shows a calm "not available" note, never a raw error or a Retry', async () => {
+    const real = (globalThis as any); fail.add('getManagementTimelineAuditReport')
+    const api0 = w.Portal; await mount()
+    const orig = w.Portal.api; w.Portal.api = async (fn: string, a: any[]) => { if (fn === 'getManagementTimelineAuditReport') throw new Error('Unknown function: x'); return orig(fn, a) }
+    ;(w.HomeDashboard as any).mount({ name: 'Admin', role: 'Management' }); await settle(); await settle()
+    const t = document.querySelector('#hd-syl-b')!.textContent || ''
+    expect(t).toContain("isn't available yet"); expect(t).not.toContain('Unknown function'); expect(document.querySelector('#hd-syl-b [data-retry]')).toBeNull(); void real; void api0
+  })
+  it('every card shows its own loading placeholder until its data arrives', async () => {
+    document.body.innerHTML = '<div id="view"></div>'; let release: any
+    const gate = new Promise((r) => { release = r })
+    w.Portal = { esc: (s: any) => String(s ?? ''), api: async (fn: string, a: any[]) => { if (fn === 'getAdminExamsForDate') await gate; return homeHandle(fn, a) } }
+    new Function('window', 'document', fs.readFileSync(path.join(root, 'home-dashboard.js'), 'utf8'))(w, document)
+    w.HomeDashboard.mount({ name: 'Admin', role: 'Management' }); await settle()
+    expect(document.querySelector('#hd-exams-b .hd-skel')).toBeTruthy()          // still waiting: placeholder, not "No exams today"
+    expect(document.querySelector('#hd-exams-b')!.textContent).not.toContain('No exams')
+    expect(document.querySelector('#hd-syl-b .hd-skel')).toBeNull()               // others already loaded independently
+    release(); await settle(); expect(document.querySelector('#hd-exams-b')!.textContent).toContain('Oral Test')
+  })
+  it('on a holiday the staff and cover cards say so instead of "no staff" or "no absences"', async () => {
+    document.body.innerHTML = '<div id="view"></div>'
+    w.Portal = { esc: (s: any) => String(s ?? ''), api: async (fn: string, a: any[]) => {
+      if (fn === 'getHolidaysForDate') return { perClass: { ALL: { reason: 'TOUR', blocksMorning: true, blocksAfternoon: true } } }
+      if (fn === 'getManagementMonthlyBulkPayload') return { success: true, calendarMap: {}, staffDirectory: [] }
+      return homeHandle(fn, a) } }
+    new Function('window', 'document', fs.readFileSync(path.join(root, 'home-dashboard.js'), 'utf8'))(w, document)
+    w.HomeDashboard.mount({ name: 'Admin', role: 'Management' }); await settle(); await settle()
+    expect(document.querySelector('#hd-staff-b')!.textContent).toContain('holiday today'); expect(document.querySelector('#hd-staff-b')!.textContent).toContain('TOUR')
+    expect(document.querySelector('#hd-cover-b')!.textContent).not.toContain('No absences'); expect(document.querySelector('#hd-att-b')!.textContent).toContain('TOUR')
   })
   it('on a Sunday the attendance card says there are no classes', async () => {
     now = new Date('2026-12-20T05:30:00Z'); await mount()

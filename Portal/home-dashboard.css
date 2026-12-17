@@ -77,3 +77,5 @@
   .hd-card .hd-stack+.hd-leg{grid-template-columns:1fr}
   .hd-syl thead th:nth-child(3),.hd-syl tbody td:nth-child(3){display:none}
 }
+
+.hd-hi{font-size:16px;vertical-align:-3px;margin-right:4px;color:var(--maroon)}.hd-since{font-size:.72rem;color:var(--text-muted)}.hd-na b{color:var(--text-main)}

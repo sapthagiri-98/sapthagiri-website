@@ -48,11 +48,17 @@ export const examsFor = (_d: string) => [
   { gradeLabel: 'Class 8', grade: '8', subject: 'Science', examName: 'FA-2', marks: 50 }, { gradeLabel: 'Class 10', grade: '10', subject: 'Social', examName: 'Pre-Final', marks: 80 },
   { gradeLabel: 'UKG', grade: 'UKG', subject: 'English', examName: 'Oral Test', marks: 10 },
 ]
-export const syllabusRows = () => ([
-  ['10', 'Maths', STAFF[3], 82, 58], ['9', 'Science', STAFF[5], 74, 52], ['8', 'Social', STAFF[1], 66, 49], ['7', 'English', STAFF[6], 60, 46], ['5', 'EVS', STAFF[9], 58, 44],
-  ['4', 'Telugu', STAFF[2], 55, 43], ['6', 'Maths', STAFF[3], 64, 55], ['3', 'English', STAFF[0], 50, 40], ['2', 'Maths', STAFF[7], 48, 38], ['1', 'Telugu', STAFF[8], 40, 31],
-  ['9', 'Maths', STAFF[4], 70, 69],
-]).map((r) => ({ classCode: r[0], subject: r[1], teacher: r[2], expectedPct: r[3], actualPct: r[4], gapPts: Number(r[4]) - Number(r[3]), status: Number(r[4]) - Number(r[3]) < -10 ? 'BEHIND' : 'ON_TRACK' }))
+/* shape of getManagementTimelineAuditReport(): one row per class-subject, each with its lessons and target months */
+const ACAD = ['June', 'July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March', 'April', 'May']
+export function syllabusReport() {
+  const plan: [string, string, string, number][] = [['10', 'Maths', STAFF[3], 5], ['9', 'Science', STAFF[5], 4], ['8', 'Social', STAFF[1], 3], ['7', 'English', STAFF[6], 2], ['5', 'EVS', STAFF[9], 2], ['4', 'Telugu', STAFF[2], 1], ['6', 'Maths', STAFF[3], 0], ['3', 'English', STAFF[0], 0]]
+  return plan.map(([grade, subject, teacherName, late]) => {
+    const lessonsList: any[] = []
+    ACAD.forEach((m, mi) => [1, 2].forEach((k) => lessonsList.push({ type: 'Manual', name: m + ' ' + k, targetMonth: m, completed: !(mi < 6 && mi >= 6 - late && k === 1) && mi < 6 })))   // first lesson of the last `late` due months is not done; future months not done either
+    lessonsList.push({ type: 'SpokenEnglish', name: 'Spoken 1', targetMonth: '', completed: false })
+    return { grade, subject, teacherName, totalLessonsCount: lessonsList.length, completedLessonsCount: lessonsList.filter((l) => l.completed).length, lessonsList }
+  })
+}
 
 export function homeHandle(fn: string, a: any[]): any | undefined {
   const real = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
@@ -64,7 +70,7 @@ export function homeHandle(fn: string, a: any[]): any | undefined {
     case 'feeBootstrap': return { currentYear: '2026-27' }
     case 'feeDailyCollection': return dailyCollection(String(a[0]))
     case 'getAdminExamsForDate': return examsFor(String(a[0]))
-    case 'rdSyllabus': return { available: true, rows: syllabusRows(), totals: {} }
+    case 'getManagementTimelineAuditReport': return syllabusReport()
   }
   return undefined
 }
