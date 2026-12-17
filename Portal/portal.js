@@ -234,7 +234,6 @@
     { id: "followup", label: "Fee Follow-up", icon: "support_agent", href: "class-followup.html", perm: "Fee Follow-up", fu: true, desc: "My class · Parent follow-up (no fee amounts)" },
     /* Redesign (Blueprint §4): three destinations. The legacy MI / Weekly Verification / Student Growth entries below are hidden through
        CONFIG.REDESIGN_HIDE_LEGACY_MENUS (reversible; pages and data are untouched). */
-    { id: "mgmthome", label: "Management Home", icon: "space_dashboard", href: "management-home.html", perm: "Management Intelligence", mgmt: true, desc: "Today's exceptions · Attendance · Marks · Syllabus · Fees · Teachers" },
     { id: "mywork", label: "My Work", icon: "work", href: "my-work.html", perm: "Student Growth", teacherOnly: true, desc: "Your class status · Assessments" },
     { id: "activity", label: "Activity Entry", icon: "sports_soccer", href: "my-work.html#activity", perm: "Activity Entry", explicit: true, desc: "Record sports, arts and assembly for a group" },
     { id: "student", label: "Student", icon: "person_search", href: "student-profile.html", perm: "Student Growth", desc: "Profile · Annual growth report" },
