@@ -44,9 +44,19 @@ describe('teacher logic', () => {
     expect(v.list.map((x: any) => x.name + ':' + x.tag)).toEqual(['Bala:Overdue', 'Chitra:Due today', 'Zed:Call now'])
     expect(v.counts).toMatchObject({ call: 3, overdue: 1, dueToday: 1, admin: 1, hold: 1 }); expect(v.pending).toBe(3)
   })
-  it('exams: soonest first; missing syllabus and completed exams awaiting marks are what is pending', () => {
-    const v = TL.examsView(teacherHandle('getTeacherUpcomingExamsSummary', []).reverse(), teacherHandle('marksGetTeacherExamOptions', []))
-    expect(v.upcoming.map((e: any) => e.daysLeft)).toEqual([1, 4, 9]); expect(v.syllabusMissing).toBe(1); expect(v.marks.length).toBe(2); expect(v.pending).toBe(3)
+  it('exams: syllabus status comes from the exam schedule; only the nearest upcoming exam of each class-subject counts', () => {
+    const assigned = teacherHandle('getTeacherAssignedExamsForSyllabus', []).slice().reverse(); const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); const up = TL.upcomingExams(assigned, today)
+    expect(up.map((e: any) => e.grade + e.subject + ':' + e.daysLeft + ':' + e.hasSyllabus)).toEqual(['8Science:1:false', '10Maths:4:true', '6Maths:9:true'])
+    const v = TL.examsView(assigned, [], today); expect(v.syllabusMissing).toBe(1); expect(v.pending).toBe(1)
+  })
+  it('marks: one target per assessment (not per component); entered marks, locked and unreadable grids are not pending', () => {
+    const opts = teacherHandle('marksGetTeacherExamOptions', []), targets = TL.marksTargets(opts)
+    expect(targets.length).toBe(2); expect(targets[0].components).toEqual(['CT-1', 'CT-2', 'UT', 'HA'])
+    const grid = (cls: string) => teacherHandle('marksGetGrid', [cls]), four = (cls: string) => [grid(cls), grid(cls), grid(cls), grid(cls)]
+    expect(TL.marksPending(targets, [four('8'), four('9')]).map((t: any) => t.className)).toEqual(['9'])
+    expect(TL.marksPending(targets, [four('8'), [grid('9'), null, grid('9'), grid('9')]]).length).toBe(0)
+    expect(TL.gridHasMarks({ rows: [{ scored: '', absent: true }] })).toBe(true); expect(TL.gridHasMarks({ rows: [{ scored: 0, absent: false }] })).toBe(true); expect(TL.gridHasMarks({ rows: [{ scored: '' }] })).toBe(false)
+    const locked = { options: { '8': [{ className: '8', subject: 'Science', bucket: 'FA-1', component: 'CT-1', locked: true }] } }; expect(TL.marksTargets(locked).length).toBe(0)
   })
   it('syllabus: the Syllabus Tracker rule on the teacher’s own class-subjects, worst first', () => {
     const pairs = teacherHandle('getTeacherClassSubjects', []), cats = pairs.map((p: any) => teacherHandle('getSyllabusAndPlansCatalog', [p.className, p.subject, 'T']))
@@ -59,13 +69,13 @@ describe('teacher logic', () => {
 describe('mounted teacher home', () => {
   let calls: string[], fail: Set<string>, mods: string[], gate: Promise<any> | null, now: Date
   const settle = () => new Promise((r) => setTimeout(r, 60))
-  const READ_ONLY = new Set(['getClassAttendanceSummary', 'getHolidaysForDate', 'fuWhoAmI', 'fuMyClass', 'getTeacherUpcomingExamsSummary', 'marksGetTeacherExamOptions', 'getTeacherClassSubjects', 'getSyllabusAndPlansCatalog'])
+  const READ_ONLY = new Set(['getClassAttendanceSummary', 'getHolidaysForDate', 'fuWhoAmI', 'fuMyClass', 'getTeacherAssignedExamsForSyllabus', 'marksGetGrid', 'marksGetTeacherExamOptions', 'getTeacherClassSubjects', 'getSyllabusAndPlansCatalog'])
   const students = () => [{ name: 'Bala', studentUuid: 'u1', lastContactOn: '2026-12-01', workflow: { group: 'CALL', code: 'COMMITMENT_DUE', overdue: true } }, { name: 'Chitra', studentUuid: 'u2', workflow: { group: 'CALL', code: 'NO_ANSWER', dueToday: true } }, { name: 'Eli', studentUuid: 'u3', workflow: { group: 'ADMIN', code: 'REFERRED' } }]
   async function mount(inCharge = 'Nursery') {
     document.body.innerHTML = '<div id="host"></div>'; calls = []
     w.Portal = { esc: (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]),
       Session: { get: () => ({ name: 'MRS. Padmaja', role: 'Teacher', campus: 'Primary' }) }, getVisibleModules: () => mods.map((id) => ({ id })),
-      api: async (fn: string, a: any[]) => { calls.push(fn); if (fail.has(fn)) throw new Error('boom ' + fn); if (gate && fn === 'getTeacherUpcomingExamsSummary') await gate
+      api: async (fn: string, a: any[]) => { calls.push(fn); if (fail.has(fn)) throw new Error('boom ' + fn); if (gate && fn === 'getTeacherAssignedExamsForSyllabus') await gate
         if (fn === 'fuWhoAmI') return inCharge ? { classCode: inCharge } : { classCode: null }
         if (fn === 'fuMyClass') return { classLabel: 'Nursery', students: students() }
         return teacherHandle(fn, a) ?? homeHandle(fn, a) } }

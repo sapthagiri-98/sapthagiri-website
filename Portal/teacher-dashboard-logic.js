@@ -53,13 +53,47 @@
     return { counts: c, pending: c.call, list: list };
   }
 
-  /* ---------- exams & marks ---------- */
-  function examsView(upcoming, marksOpts) {
-    var up = (upcoming || []).slice().sort(function (a, b) { return (a.daysLeft || 0) - (b.daysLeft || 0); });
-    var opts = (marksOpts && marksOpts.options) || {}, marks = [];
-    Object.keys(opts).forEach(function (cls) { (opts[cls] || []).forEach(function (o) { marks.push({ className: cls, subject: S(o.subject || o.subj), bucket: S(o.bucket || o.examName) }); }); });
-    marks.sort(function (a, b) { return H.byGrade(a.className, b.className); });
-    return { upcoming: up, syllabusMissing: up.filter(function (e) { return !e.allCompleted; }).length, marks: marks, pending: marks.length + up.filter(function (e) { return !e.allCompleted; }).length };
+  /* ---------- exams & marks ----------
+     Upcoming exams come from the teacher's own exam schedule (getTeacherAssignedExamsForSyllabus), because that carries whether the
+     syllabus was actually added. (getTeacherUpcomingExamsSummary hard-codes allCompleted=false, so it cannot be used for this.)
+     Marks: marksGetTeacherExamOptions lists EVERY exam whose date has passed, one row per component, whether or not marks were
+     entered. So the options are collapsed to one target per class+subject+assessment, and a target is pending only when its marks
+     grid really is empty. */
+  function dayDiff(fromIso, toIso) { var a = S(fromIso).split("-"), b = S(toIso).split("-"); return Math.round((Date.UTC(+b[0], +b[1] - 1, +b[2]) - Date.UTC(+a[0], +a[1] - 1, +a[2])) / 86400000); }
+  function upcomingExams(assigned, todayIso) {
+    var best = {};
+    (assigned || []).forEach(function (e) {
+      var d = S(e.date).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < todayIso) return;
+      var k = S(e.grade) + "|" + S(e.subject);
+      if (!best[k] || d < best[k].dateStr) best[k] = { grade: S(e.grade), subject: S(e.subject), dateStr: d, daysLeft: dayDiff(todayIso, d), examName: S(e.examName), hasSyllabus: e.hasSyllabus === true || (Array.isArray(e.lessons) && e.lessons.length > 0) };
+    });
+    return Object.keys(best).map(function (k) { return best[k]; }).sort(function (x, y) { return x.daysLeft - y.daysLeft || H.byGrade(x.grade, y.grade); });
+  }
+  /* one target per class+subject+assessment; locked assessments are skipped (the teacher cannot enter marks there) */
+  function marksTargets(marksOpts) {
+    var opts = (marksOpts && marksOpts.options) || {}, seen = {}, out = [];
+    Object.keys(opts).forEach(function (cls) {
+      (opts[cls] || []).forEach(function (o) {
+        if (o.locked) return;
+        var subject = S(o.subject || o.subj), bucket = S(o.bucket || o.examName), k = cls + "|" + subject + "|" + bucket;
+        if (!seen[k]) { seen[k] = { className: S(o.className || cls), subject: subject, bucket: bucket, components: [] }; out.push(seen[k]); }
+        var c = S(o.component); if (c && seen[k].components.indexOf(c) < 0) seen[k].components.push(c);
+      });
+    });
+    return out.sort(function (a, b) { return H.byGrade(a.className, b.className); });
+  }
+  /* a marks grid {rows:[{scored, absent}]} has marks in it when any student has a score or is marked absent */
+  function gridHasMarks(grid) { return !!(grid && Array.isArray(grid.rows) && grid.rows.some(function (r) { return r.absent === true || (r.scored !== "" && r.scored != null); })); }
+  /* grids[i] is an array with one grid (or null if it could not be read) per component of targets[i]. Unreadable => not reported. */
+  function marksPending(targets, grids) {
+    return (targets || []).filter(function (t, i) {
+      var g = grids[i]; if (!Array.isArray(g) || !g.length || g.some(function (x) { return !x; })) return false;
+      return !g.some(gridHasMarks);
+    });
+  }
+  function examsView(assigned, pendingMarks, todayIso) {
+    var up = upcomingExams(assigned, todayIso), marks = pendingMarks || [], missing = up.filter(function (e) { return !e.hasSyllabus; }).length;
+    return { upcoming: up, syllabusMissing: missing, marks: marks, pending: marks.length + missing };
   }
 
   /* ---------- syllabus: same rule as the Syllabus Tracker, for this teacher's own class-subjects ---------- */
@@ -74,5 +108,5 @@
     return { rows: v.rows, overdue: total, checked: report.length, asked: (pairs || []).length };
   }
 
-  window.TeacherLogic = { cleanName: cleanName, normCampus: normCampus, classAttendance: classAttendance, campusAttendance: campusAttendance, feeView: feeView, examsView: examsView, syllabusView: syllabusView };
+  window.TeacherLogic = { cleanName: cleanName, normCampus: normCampus, classAttendance: classAttendance, campusAttendance: campusAttendance, feeView: feeView, examsView: examsView, upcomingExams: upcomingExams, marksTargets: marksTargets, marksPending: marksPending, gridHasMarks: gridHasMarks, syllabusView: syllabusView };
 })();

@@ -80,11 +80,19 @@ export function teacherHandle(fn: string, a: any[]): any | undefined {
   const real = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
   switch (fn) {
     case 'getClassAttendanceSummary': case 'getHolidaysForDate': return homeHandle(fn, a)
-    case 'getTeacherUpcomingExamsSummary': return [
-      { grade: '8', subject: 'Science', daysLeft: 1, allCompleted: false, dateStr: real, statusMessage: 'Syllabus not added' },
-      { grade: '10', subject: 'Maths', daysLeft: 4, allCompleted: true, dateStr: real },
-      { grade: '6', subject: 'Maths', daysLeft: 9, allCompleted: true, dateStr: real }]
-    case 'marksGetTeacherExamOptions': return { classes: ['8', '9'], options: { '8': [{ bucket: 'FA-1', subject: 'Science' }], '9': [{ bucket: 'FA-1', subject: 'Maths' }] } }
+    case 'getTeacherAssignedExamsForSyllabus': {
+      const inDays = (n: number) => new Date(Date.parse(real + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+      return [
+        { rowId: 1, examName: 'FA-2', grade: '8', subject: 'Science', date: inDays(1), hasSyllabus: false, lessons: [] },
+        { rowId: 2, examName: 'FA-2', grade: '10', subject: 'Maths', date: inDays(4), hasSyllabus: true, lessons: ['L1'] },
+        { rowId: 3, examName: 'FA-2', grade: '10', subject: 'Maths', date: inDays(30), hasSyllabus: false, lessons: [] },
+        { rowId: 4, examName: 'FA-2', grade: '6', subject: 'Maths', date: inDays(9), hasSyllabus: true, lessons: ['L1'] },
+        { rowId: 5, examName: 'FA-1', grade: '7', subject: 'Maths', date: inDays(-5), hasSyllabus: false, lessons: [] }]
+    }
+    case 'marksGetTeacherExamOptions': return { classes: ['8', '9'], options: {
+      '8': ['CT-1', 'CT-2', 'UT', 'HA'].map((component) => ({ className: '8', bucket: 'FA-1', subject: 'Science', component, locked: false })),
+      '9': ['CT-1', 'CT-2', 'UT', 'HA'].map((component) => ({ className: '9', bucket: 'FA-1', subject: 'Maths', component, locked: false })) } }
+    case 'marksGetGrid': return { rows: String(a[0]) === '8' ? [{ id: 's1', scored: 17, absent: false }, { id: 's2', scored: '', absent: false }] : [{ id: 's1', scored: '', absent: false }, { id: 's2', scored: '', absent: false }] }
     case 'getTeacherClassSubjects': return [{ className: '8', subject: 'Science' }, { className: '9', subject: 'Maths' }, { className: '10', subject: 'Maths' }]
     case 'getSyllabusAndPlansCatalog': {
       const months = ['June', 'July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March', 'April', 'May']

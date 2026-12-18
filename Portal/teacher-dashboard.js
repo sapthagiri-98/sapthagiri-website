@@ -88,14 +88,23 @@
 
   /* ---------------- exams & marks ---------------- */
   function dayWord(d) { return d <= 0 ? "Today" : d === 1 ? "Tomorrow" : d + " days"; }
+  var MAX_GRIDS = 40;
   function exams() {
-    var me = STATE.me, bad = 0;
+    var me = STATE.me, bad = 0, today = H.istNow().date;
     var safe = function (p) { return p.catch(function () { bad++; return null; }); };
-    return Promise.all([safe(api("getTeacherUpcomingExamsSummary", [me])), safe(api("marksGetTeacherExamOptions", [me]))]).then(function (r) {
+    return Promise.all([safe(api("getTeacherAssignedExamsForSyllabus", [me])), safe(api("marksGetTeacherExamOptions", [me]))]).then(function (r) {
       if (bad === 2) throw new Error("Exams unavailable");
-      var v = TL.examsView(r[0], r[1]), html = "";
-      if (v.marks.length) html += "<div class='td-sub'>Marks to enter</div><div class='td-chips'>" + v.marks.slice(0, 6).map(function (m) { return "<span class='td-c bad'>" + esc(H.shortClass(m.className)) + "<small>" + esc(m.subject) + "</small></span>"; }).join("") + (v.marks.length > 6 ? "<span class='td-c mute'>+" + (v.marks.length - 6) + "</span>" : "") + "</div>";
-      if (v.upcoming.length) html += "<div class='td-sub'>Upcoming</div><ul class='td-list'>" + v.upcoming.slice(0, 3).map(function (e) { return "<li><span>" + esc(H.shortClass(e.grade)) + " \u00B7 " + esc(e.subject) + (e.allCompleted ? "" : "<small class='warn'>syllabus not added</small>") + "</span><em class='" + (e.daysLeft <= 1 ? "bad" : "mute") + "'>" + dayWord(e.daysLeft) + "</em></li>"; }).join("") + "</ul>";
+      var targets = TL.marksTargets(r[1]), budget = MAX_GRIDS;
+      /* check each assessment's real marks grid, so exams whose marks are already entered are not listed */
+      var checks = targets.map(function (t) {
+        var comps = t.components.length ? t.components : ["DIRECT"];
+        return Promise.all(comps.map(function (c) { if (budget-- <= 0) return null; return api("marksGetGrid", [t.className, t.subject, t.bucket, c]).catch(function () { return null; }); }));
+      });
+      return Promise.all(checks).then(function (grids) { return { assigned: r[0], marks: TL.marksPending(targets, grids), marksKnown: r[1] != null }; });
+    }).then(function (x) {
+      var v = TL.examsView(x.assigned || [], x.marks, today), html = "";
+      if (v.marks.length) html += "<div class='td-sub'>Marks to enter</div><div class='td-chips'>" + v.marks.slice(0, 6).map(function (m) { return "<span class='td-c bad'>" + esc(H.shortClass(m.className)) + "<small>" + esc(m.subject) + " \u00B7 " + esc(m.bucket) + "</small></span>"; }).join("") + (v.marks.length > 6 ? "<span class='td-c mute'>+" + (v.marks.length - 6) + "</span>" : "") + "</div>";
+      if (v.upcoming.length) html += "<div class='td-sub'>Upcoming</div><ul class='td-list'>" + v.upcoming.slice(0, 3).map(function (e) { return "<li><span>" + esc(H.shortClass(e.grade)) + " \u00B7 " + esc(e.subject) + (e.hasSyllabus ? "" : "<small class='warn'>syllabus not added</small>") + "</span><em class='" + (e.daysLeft <= 1 ? "bad" : "mute") + "'>" + dayWord(e.daysLeft) + "</em></li>"; }).join("") + "</ul>";
       if (!html) html = "<div class='td-ok'><i class='material-icons'>check_circle</i>No exams or marks pending</div>";
       else if (v.pending) html += "<a class='td-btn' href='examinations-tracker.html'>Open exams</a>";
       body("exam", html); pill("exam", v.pending, "pending"); done("exam", v.pending);
