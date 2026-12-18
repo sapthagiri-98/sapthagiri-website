@@ -49,6 +49,10 @@ describe('teacher logic', () => {
     expect(up.map((e: any) => e.grade + e.subject + ':' + e.daysLeft + ':' + e.hasSyllabus)).toEqual(['8Science:1:false', '10Maths:4:true', '6Maths:9:true'])
     const v = TL.examsView(assigned, [], today); expect(v.syllabusMissing).toBe(1); expect(v.pending).toBe(1)
   })
+  it('exams: two schedule rows on the same date count as having a syllabus if either has one', () => {
+    const rows = [{ grade: '9', subject: 'Maths', date: '2026-12-28', hasSyllabus: false }, { grade: '9', subject: 'Maths', date: '2026-12-28', hasSyllabus: true }]
+    expect(TL.upcomingExams(rows, '2026-12-18')).toMatchObject([{ daysLeft: 10, hasSyllabus: true }]); expect(TL.upcomingExams(rows.reverse(), '2026-12-18')[0].hasSyllabus).toBe(true)
+  })
   it('marks: one target per assessment (not per component); entered marks, locked and unreadable grids are not pending', () => {
     const opts = teacherHandle('marksGetTeacherExamOptions', []), targets = TL.marksTargets(opts)
     expect(targets.length).toBe(2); expect(targets[0].components).toEqual(['CT-1', 'CT-2', 'UT', 'HA'])

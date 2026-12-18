@@ -65,7 +65,9 @@
     (assigned || []).forEach(function (e) {
       var d = S(e.date).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < todayIso) return;
       var k = S(e.grade) + "|" + S(e.subject);
-      if (!best[k] || d < best[k].dateStr) best[k] = { grade: S(e.grade), subject: S(e.subject), dateStr: d, daysLeft: dayDiff(todayIso, d), examName: S(e.examName), hasSyllabus: e.hasSyllabus === true || (Array.isArray(e.lessons) && e.lessons.length > 0) };
+      var has = e.hasSyllabus === true || (Array.isArray(e.lessons) && e.lessons.length > 0);
+      if (best[k] && d === best[k].dateStr) { best[k].hasSyllabus = best[k].hasSyllabus || has; return; }
+      if (!best[k] || d < best[k].dateStr) best[k] = { grade: S(e.grade), subject: S(e.subject), dateStr: d, daysLeft: dayDiff(todayIso, d), examName: S(e.examName), hasSyllabus: has };
     });
     return Object.keys(best).map(function (k) { return best[k]; }).sort(function (x, y) { return x.daysLeft - y.daysLeft || H.byGrade(x.grade, y.grade); });
   }

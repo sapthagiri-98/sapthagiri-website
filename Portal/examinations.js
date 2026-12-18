@@ -524,6 +524,21 @@
         renderHolistic(g, "mkHHost", user, false, function () { holParamChanged(); });
       }).catch(function (e) { empty("mkHHost", esc(e.message || e), "error_outline"); });
     }
+
+    /* open the Academic entry grid straight on one class / assessment / subject (used by the "Marks" chips) */
+    function jump(cls, bucket, subj, comp) {
+      var tries = 0;
+      (function go() {
+        if (!st.opts) { if (tries++ < 50) setTimeout(go, 150); return; }
+        switchMode("academic");
+        var fire = function (id, v) { var el = $(id); if (!el) return false; el.value = v; el.dispatchEvent(new Event("change")); return el.value === v; };
+        if (!fire("mkTClass", cls)) return;
+        if (!fire("mkTBucket", bucket)) return;
+        if (!fire("mkTSubject", subj)) return;
+        if (comp) fire("mkTComponent", comp);
+      })();
+    }
+    return { jump: jump };
   }
 
   /* ---- mount: ADMIN marks tab (class-wide grid, all subjects at once) ---- */
@@ -3592,6 +3607,7 @@
     loadUpcoming();
     initCalendar();
     loadPending();
+    loadMarksPending();
 
     function shell() {
       return '<div class="card wide-card">' +
@@ -3624,7 +3640,8 @@
       $("exPaneSchedule").style.display = (t === "schedule") ? "block" : "none";
       $("exPaneMarks").style.display = (t === "marks") ? "block" : "none";
       Array.prototype.forEach.call($("exTabs").querySelectorAll("button"), function (b) { b.classList.toggle("active", b.getAttribute("data-t") === t); });
-      if (t === "marks" && !st.marksMounted) { st.marksMounted = true; $("exPaneMarks").innerHTML = ""; mountTeacherMarks("exPaneMarks", me); }
+      if (t === "marks" && !st.marksMounted) { st.marksMounted = true; $("exPaneMarks").innerHTML = ""; st.marksApi = mountTeacherMarks("exPaneMarks", me); }
+      if (t === "schedule" && st.marksMounted) loadMarksPending();
     }
 
     /* ---------------- upcoming chips ---------------- */
@@ -3765,49 +3782,62 @@
         P.api("getTeacherAssignedExamsForSyllabus", [me], { overlay: false }).then(function (list) {
           list = list || [];
           st.assignedList = list;
-          var pending = list.filter(function (e) { return !e.hasSyllabus; });
+          var todayIso = P.todayIso ? P.todayIso() : new Date().toISOString().slice(0, 10);
+          /* only exams still to come can be acted on; a past exam without syllabus is not an open task */
+          st.synPending = list.filter(function (e) { return !e.hasSyllabus && (!e.date || String(e.date).slice(0, 10) >= todayIso); })
+            .sort(function (x, y) { return String(x.date || "9999").localeCompare(String(y.date || "9999")); });
           var withSyl = list.filter(function (e) { return e.hasSyllabus; });
-          var host = $("exPending"), html = "";
-
-          var banner = $("exPendingBanner");
-          if (banner) {
-            if (pending.length) {
-              banner.style.display = "block";
-              banner.innerHTML = '<div style="padding:10px 14px;background:#fff8f8;border:1px solid #fecaca;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;box-shadow:var(--shadow-sm);">' +
-                '<div style="display:flex;align-items:center;gap:8px;color:#b91c1c;font-weight:700;font-size:13px;">' +
-                  '<i class="material-icons" style="font-size:18px;color:#dc2626;">assignment_late</i>' +
-                  '<span><b>' + pending.length + ' exam' + (pending.length > 1 ? 's' : '') + '</b> pending syllabus mapping</span>' +
-                '</div>' +
-                '<span style="color:#b91c1c;font-size:12px;font-weight:800;display:inline-flex;align-items:center;gap:3px;">View List <i class="material-icons" style="font-size:15px;">arrow_downward</i></span>' +
-              '</div>';
-              banner.onclick = function () {
-                var p = $("exPending");
-                if (p) p.scrollIntoView({ behavior: "smooth", block: "start" });
-              };
-            } else {
-              banner.style.display = "none";
-            }
-          }
-
+          renderAttention();
+          var host = $("exPending");
           if (!list.length) { host.innerHTML = '<div class="ex-sechead"><i class="material-icons">assignment</i> Your assigned exams</div><div class="ex-empty"><i class="material-icons">event_busy</i>No exams assigned to your classes yet.</div>'; return; }
-          if (pending.length) { html += '<div class="ex-sechead pending"><i class="material-icons">assignment_late</i> Syllabus required · ' + pending.length + "</div>" + pending.map(function (e) { return teacherCard(e, true); }).join(""); }
-          if (withSyl.length) { html += '<div class="ex-sechead"><i class="material-icons">check_circle</i> Syllabus set · ' + withSyl.length + "</div>" + withSyl.map(function (e) { return teacherCard(e, false); }).join(""); }
-          host.innerHTML = html;
-          Array.prototype.forEach.call(host.querySelectorAll("[data-addsyl]"), function (b) {
-            b.addEventListener("click", function () {
-              var examRowId = +b.getAttribute("data-addsyl");
-              var grade = b.getAttribute("data-grade");
-              var subject = b.getAttribute("data-subject");
-              var exam = (st.assignedList || []).find(function (x) { return x.rowId === examRowId; });
-              if (exam && isExamBucketLocked(grade, exam.examName)) {
-                toast("Syllabus mapping window is locked by management.", "err");
-                return;
-              }
-              openPicker(examRowId, grade, subject);
-            });
-          });
+          host.innerHTML = withSyl.length ? '<details class="ex-done"><summary><i class="material-icons">check_circle</i> Syllabus set \u00B7 ' + withSyl.length + '</summary>' + withSyl.map(function (e) {
+            return '<div class="ex-donerow"><b>' + esc(e.examName) + '</b><span>' + esc(e.gradeLabel || e.grade) + ' \u00B7 ' + esc(e.subject) + '</span><em>' + esc(e.date ? shortDate(e.date) : "No date") + '</em></div>'; }).join("") + '</details>' : "";
         }).catch(function () {});
       });
+    }
+    function shortDate(iso) { var d = new Date(String(iso).slice(0, 10) + "T00:00:00"); return isNaN(d) ? String(iso) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); }
+    function openSyllabusFor(rowId) {
+      var exam = (st.assignedList || []).find(function (x) { return x.rowId === rowId; });
+      if (!exam) return;
+      if (isExamBucketLocked(exam.grade, exam.examName)) { toast("Syllabus mapping window is locked by management.", "err"); return; }
+      openPicker(rowId, exam.grade, exam.subject);
+    }
+    /* "Needs your action": short, clickable chips. Syllabus chip opens the lesson picker; marks chip opens Marks Entry on that assessment. */
+    function renderAttention() {
+      var box = $("exPendingBanner"); if (!box) return;
+      var syn = st.synPending || [], synLoading = st.synPending === undefined, marks = st.marksPending, mk = "";
+      var synHtml = synLoading ? '<span class="ex-attload">Checking\u2026</span>' : syn.length ? syn.map(function (e) {
+        return '<button type="button" class="ex-attchip syl" data-syl="' + e.rowId + '" title="Add syllabus: ' + esc(e.examName) + '"><i class="material-icons">library_books</i><b>' + esc(e.gradeLabel || e.grade) + '</b> ' + esc(e.subject) + '<small>' + esc(e.date ? shortDate(e.date) : "no date") + '</small></button>'; }).join("") : '<span class="ex-attok"><i class="material-icons">check_circle</i>All added</span>';
+      if (marks === undefined) mk = '<span class="ex-attload">Checking\u2026</span>';
+      else if (marks === null) mk = '<span class="ex-attload">Couldn\u2019t check marks</span>';
+      else mk = marks.length ? marks.map(function (m, i) {
+        return '<button type="button" class="ex-attchip mk" data-mk="' + i + '" title="Enter marks"><i class="material-icons">edit_note</i><b>' + esc(m.className) + '</b> ' + esc(m.subject) + '<small>' + esc(m.bucket) + '</small></button>'; }).join("") : '<span class="ex-attok"><i class="material-icons">check_circle</i>All entered</span>';
+      if (!synLoading && !syn.length && marks && !marks.length) { box.style.display = "block"; box.innerHTML = '<div class="ex-att ok"><i class="material-icons">task_alt</i>You\u2019re all caught up \u2014 syllabus added and marks entered.</div>'; return; }
+      box.style.display = "block";
+      box.innerHTML = '<div class="ex-att"><div class="ex-attrow"><span class="ex-attlab">Syllabus' + (syn.length ? ' <i>' + syn.length + '</i>' : '') + '</span><div class="ex-attchips">' + synHtml + '</div></div>' +
+        '<div class="ex-attrow"><span class="ex-attlab">Marks' + (marks && marks.length ? ' <i>' + marks.length + '</i>' : '') + '</span><div class="ex-attchips">' + mk + '</div></div></div>';
+      Array.prototype.forEach.call(box.querySelectorAll("[data-syl]"), function (b) { b.addEventListener("click", function () { openSyllabusFor(+b.getAttribute("data-syl")); }); });
+      Array.prototype.forEach.call(box.querySelectorAll("[data-mk]"), function (b) { b.addEventListener("click", function () { openMarksFor(marks[+b.getAttribute("data-mk")]); }); });
+    }
+    function openMarksFor(m) {
+      if (!m) return;
+      switchTab("marks");
+      if (st.marksApi && st.marksApi.jump) st.marksApi.jump(m.className, m.bucket, m.subject, m.components && m.components[0]);
+    }
+    /* marks still to enter: every past assessment whose marks grid is really empty (see TeacherLogic) */
+    function loadMarksPending() {
+      st.marksPending = undefined; renderAttention();
+      var TL = window.TeacherLogic;
+      if (!TL) { st.marksPending = null; renderAttention(); return; }
+      P.api("marksGetTeacherExamOptions", [me], { overlay: false }).then(function (opts) {
+        var targets = TL.marksTargets(opts), budget = 40;
+        return Promise.all(targets.map(function (t) {
+          return Promise.all((t.components.length ? t.components : ["DIRECT"]).map(function (c) {
+            if (budget-- <= 0) return null;
+            return P.api("marksGetGrid", [t.className, t.subject, t.bucket, c], { overlay: false }).catch(function () { return null; });
+          }));
+        })).then(function (grids) { st.marksPending = TL.marksPending(targets, grids); });
+      }).catch(function () { st.marksPending = null; }).then(renderAttention);
     }
     function teacherCard(e, needsSyl) {
       var cls = needsSyl ? "psyl" : (e.isCompleted ? "completed" : "sched");

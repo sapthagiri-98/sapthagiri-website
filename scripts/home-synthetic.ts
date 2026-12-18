@@ -89,9 +89,12 @@ export function teacherHandle(fn: string, a: any[]): any | undefined {
         { rowId: 4, examName: 'FA-2', grade: '6', subject: 'Maths', date: inDays(9), hasSyllabus: true, lessons: ['L1'] },
         { rowId: 5, examName: 'FA-1', grade: '7', subject: 'Maths', date: inDays(-5), hasSyllabus: false, lessons: [] }]
     }
+    case 'getTeacherUpcomingExamsSummary': return [{ grade: '8', subject: 'Science', daysLeft: 1, allCompleted: false, dateStr: real }, { grade: '10', subject: 'Maths', daysLeft: 4, allCompleted: false, dateStr: real }]
+    case 'getTeacherExamCalendarPayload': return { events: {} }
+    case 'locksGetMatrix': return {}
     case 'marksGetTeacherExamOptions': return { classes: ['8', '9'], options: {
-      '8': ['CT-1', 'CT-2', 'UT', 'HA'].map((component) => ({ className: '8', bucket: 'FA-1', subject: 'Science', component, locked: false })),
-      '9': ['CT-1', 'CT-2', 'UT', 'HA'].map((component) => ({ className: '9', bucket: 'FA-1', subject: 'Maths', component, locked: false })) } }
+      '8': ['CT-1', 'CT-2', 'UT', 'HA'].map((component) => ({ className: '8', bucket: 'FA-1', subject: 'Science', component, label: 'FA-1 · Science · ' + component, locked: false })),
+      '9': ['CT-1', 'CT-2', 'UT', 'HA'].map((component) => ({ className: '9', bucket: 'FA-1', subject: 'Maths', component, label: 'FA-1 · Maths · ' + component, locked: false })) } }
     case 'marksGetGrid': return { rows: String(a[0]) === '8' ? [{ id: 's1', scored: 17, absent: false }, { id: 's2', scored: '', absent: false }] : [{ id: 's1', scored: '', absent: false }, { id: 's2', scored: '', absent: false }] }
     case 'getTeacherClassSubjects': return [{ className: '8', subject: 'Science' }, { className: '9', subject: 'Maths' }, { className: '10', subject: 'Maths' }]
     case 'getSyllabusAndPlansCatalog': {

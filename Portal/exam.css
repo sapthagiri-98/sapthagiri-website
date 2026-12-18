@@ -1418,3 +1418,23 @@
     min-width:180px;
   }
 }
+
+/* teacher "needs your action" panel + compact done list */
+.ex-att{border:1px solid var(--border);border-radius:14px;background:#fff;box-shadow:var(--shadow-sm);padding:6px 12px}
+.ex-att.ok{display:flex;align-items:center;gap:8px;color:#166534;background:#f0fdf4;border-color:#bbf7d0;font-weight:700;font-size:13px;padding:10px 14px}
+.ex-att.ok i{font-size:18px}
+.ex-attrow{display:flex;align-items:flex-start;gap:10px;padding:8px 0}.ex-attrow+.ex-attrow{border-top:1px solid var(--border)}
+.ex-attlab{flex:0 0 78px;padding-top:6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#64748b}
+.ex-attlab i{font-style:normal;background:#fee2e2;color:#991b1b;border-radius:999px;padding:1px 7px;margin-left:3px;font-size:10.5px}
+.ex-attchips{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.ex-attchip{display:inline-flex;align-items:center;gap:5px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:999px;padding:5px 11px 5px 8px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;line-height:1.2}
+.ex-attchip:hover{background:#fee2e2}.ex-attchip i{font-size:15px}.ex-attchip b{font-weight:800}
+.ex-attchip small{font-size:11px;font-weight:700;color:#b45309;background:#fff7ed;border-radius:999px;padding:1px 6px;margin-left:2px}
+.ex-attchip.mk{border-color:#fde68a;background:#fffbeb;color:#92400e}.ex-attchip.mk:hover{background:#fef3c7}.ex-attchip.mk small{background:#fff;color:#92400e}
+.ex-attok,.ex-attload{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;color:#64748b;padding-top:5px}.ex-attok{color:#166534}.ex-attok i{font-size:15px}
+.ex-done{margin-top:12px;border:1px solid var(--border);border-radius:12px;background:#fafbfc}
+.ex-done summary{cursor:pointer;padding:10px 14px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#64748b;display:flex;align-items:center;gap:6px;list-style:none}
+.ex-done summary i{font-size:16px;color:#16a34a}
+.ex-donerow{display:flex;align-items:center;gap:10px;padding:7px 14px;border-top:1px solid var(--border);font-size:13px}
+.ex-donerow b{flex:1;min-width:0;color:var(--text-main)}.ex-donerow span{color:#475569;font-weight:600}.ex-donerow em{font-style:normal;color:#64748b;font-size:12px;min-width:44px;text-align:right}
+@media(max-width:520px){.ex-attlab{flex-basis:70px}.ex-donerow{flex-wrap:wrap;gap:2px 10px}}
