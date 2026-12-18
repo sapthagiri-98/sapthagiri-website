@@ -128,14 +128,17 @@
 
   /* ---------------- upcoming chips ---------------- */
   function loadUpcoming() {
-    P.api("getTeacherUpcomingExamsSummary", [me], { overlay: false }).then(function (list) {
+    /* the summary API always reports allCompleted=false, so the syllabus status comes from the exam schedule itself */
+    Promise.all([P.api("getTeacherUpcomingExamsSummary", [me], { overlay: false }), P.api("getTeacherAssignedExamsForSyllabus", [me], { overlay: false }).catch(function () { return null; })]).then(function (res) {
+      var list = res[0], sched = res[1], has = {};
+      (sched || []).forEach(function (x) { has[x.grade + "|" + x.subject + "|" + String(x.date || "").slice(0, 10)] = x.hasSyllabus === true; });
       list = list || []; var box = $("exUpcoming");
       if (!list.length) { box.innerHTML = ""; return; }
       var chips = list.map(function (e) {
         var dl = e.daysLeft, label = dl === 0 ? "Today" : (dl === 1 ? "Tomorrow" : dl + "d");
         var cls = dl <= 3 ? "r" : (dl <= 7 ? "a" : "g");
-        var icon = e.allCompleted ? "check_circle" : "warning";
-        return '<span class="ex-upchip ' + cls + '" data-day="' + esc(e.dateStr) + '" title="' + esc(e.statusMessage || "") + '"><i class="material-icons">' + icon + "</i>" + esc(e.grade) + " · " + esc(e.subject) + " <b>" + label + "</b></span>";
+        var k = e.grade + "|" + e.subject + "|" + String(e.dateStr || "").slice(0, 10), known = sched && Object.prototype.hasOwnProperty.call(has, k), icon = !known ? "event" : (has[k] ? "check_circle" : "warning");
+        return '<span class="ex-upchip ' + cls + '" data-day="' + esc(e.dateStr) + '" title="' + esc(known ? (has[k] ? "Syllabus added" : "Syllabus not added") : "") + '"><i class="material-icons">' + icon + "</i>" + esc(e.grade) + " · " + esc(e.subject) + " <b>" + label + "</b></span>";
       }).join("");
       box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--text-muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;"><i class="material-icons" style="font-size:14px;color:var(--accent);">event_upcoming</i> Upcoming Exams</div><div class="ex-chiprow">' + chips + "</div>";
       Array.prototype.forEach.call(box.querySelectorAll(".ex-upchip[data-day]"), function (c) { c.addEventListener("click", function () { openDay(c.getAttribute("data-day")); }); });
