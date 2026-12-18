@@ -70,14 +70,23 @@
       'Editing, entry and deletion are disabled here.</span></div>'
     : '';
 
+  /* Teachers get "what needs doing today" cards above their module list (kept across repaints so nothing reloads). */
+  var teacherHome = !isMgmt && window.TeacherDashboard && window.TeacherLogic && window.HomeLogic;
+  var keep = document.getElementById("tdHost");
   document.getElementById("view").innerHTML =
     '<section class="dash-greet">' +
       '<h1 class="dash-hello">' + greeting() + ', ' + esc(firstName) + ' \uD83D\uDC4B</h1>' +
       '<p class="dash-sub">' + subLine + '</p>' +
     '</section>' +
     roBanner +
-    '<p class="dash-prompt">What would you like to do today?</p>' +
+    (teacherHome ? '<div id="tdHost"></div>' : '') +
+    '<p class="dash-prompt">' + (teacherHome ? 'All modules' : 'What would you like to do today?') + '</p>' +
     cardsHtml;
+  if (teacherHome) {
+    var host = document.getElementById("tdHost");
+    if (keep && host) host.parentNode.replaceChild(keep, host);
+    else if (host) window.TeacherDashboard.mount(session, host);
+  }
   }
   paint();
   if (P.fuReady) P.fuReady(session).then(function (found) { if (found) paint(); });

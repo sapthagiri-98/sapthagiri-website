@@ -10,7 +10,7 @@
 // =============================================================================
 import {
   Policy, DEFAULT_POLICY, mergePolicy, validatePolicy, normClass, classLabel, sortClasses, classWeight, minimumFor,
-  buildAccount, evaluate, teacherView, ACTIONS, Evaluation, phaseFor, R2, classify, COMMIT_NOTES, REFER_REASONS, HOLD_REASONS,
+  buildAccount, evaluate, teacherView, ACTIONS, Evaluation, phaseFor, R2, classify, COMMIT_NOTES, REFER_REASONS, HOLD_REASONS, addDays,
 } from "./followup-engine.ts";
 
 const S = (v: any) => (v == null ? "" : String(v)).trim();
@@ -20,6 +20,7 @@ export const STANDARD_CLASSES = ["Nursery", "LKG", "UKG", "1", "2", "3", "4", "5
 export const ELIGIBLE_ROLES = ["Teacher", "Tutor", "Management"];
 const OUTCOMES = ["REACHED", "NO_ANSWER", "PROMISED", "REFUSED", "WRONG_NUMBER", "OTHER", "REFERRED"];
 const SCOPES = ["classes", "games", "exams", "tests"];
+const MAX_TEACHER_DAYS = 14, MIN_REFERRAL_REMARK = 5;
 const isIso = (s: any) => /^\d{4}-\d{2}-\d{2}$/.test(S(s)) && !isNaN(Date.parse(S(s)));
 const clip = (v: any, n: number) => S(v).slice(0, n);
 
@@ -220,6 +221,10 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       const on = isIso(p.contactedOn) ? S(p.contactedOn) : today(); if (on > today()) throw new Error("Contact date cannot be in the future.");
       const promised = S(p.promisedOn) ? (isIso(p.promisedOn) ? S(p.promisedOn) : (() => { throw new Error("Promised date is not valid."); })()) : null;
       if (outcome === "PROMISED" && !promised) throw new Error("Enter the promised payment date.");
+      // Class teachers can promise/postpone at most 2 weeks from the call date; administration has no limit.
+      if (promised && !isAdmin(who) && promised > addDays(on, MAX_TEACHER_DAYS)) throw new Error(`Teachers can set a follow-up or payment date up to ${MAX_TEACHER_DAYS / 7} weeks from the call date (${addDays(on, MAX_TEACHER_DAYS)}). For a longer period, send the case to administration.`);
+      // Sending a case to administration needs the problem written in the teacher's own words.
+      if (outcome === "REFERRED" && S(p.remark).replace(/\s+/g, " ").length < MIN_REFERRAL_REMARK) throw new Error("Please type the reason or problem in the remarks. Administration needs it to act on this case.");
       const note = S(p.response).toUpperCase();
       if (note && outcome === "PROMISED" && !COMMIT_NOTES.includes(note)) throw new Error("Choose a valid note for the payment commitment.");
       if (note && outcome === "REFERRED" && !REFER_REASONS.includes(note)) throw new Error("Choose a valid reason for referring to administration.");

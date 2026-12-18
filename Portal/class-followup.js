@@ -17,6 +17,7 @@
   var STATE = { rows: [], filter: "call", q: "", admin: false, incharge: "", classLabel: "", loadedAt: 0, detail: null };
   var money = function (n) { return "₹" + Number(n || 0).toLocaleString("en-IN"); };
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var MAX_TEACHER_DAYS = 14;   // teachers can promise / postpone at most 2 weeks from the call date; administration has no limit
   var RETRY_DAYS = 2;   // "No answer" -> call again after this many days (teachers cannot read the policy, so this is a fixed default)
 
   // "today" is the school's IST date, exactly like the server. Tests can pin it with window.__fuToday.
@@ -186,7 +187,7 @@
   // A parent's word is never treated as payment: the student moves to "Payment requirement met" only when the fee record shows it.
   var NOTE_KEYS = ["PAY_FULL", "PAY_INSTALMENTS", "MORE_TIME", "OTHER"], REASON_KEYS = ["REFUSED_TO_PAY", "WILL_SEE_PRINCIPAL", "CLAIMS_PAID", "STOP_CALLING", "DISPUTES_AMOUNT", "OTHER"];
   function logDlg(r, reload) {
-    var t = today(), tomorrow = addDays(t, 1);
+    var t = today(), tomorrow = addDays(t, 1), maxD = STATE.admin ? "" : addDays(t, MAX_TEACHER_DAYS);
     var radios = function (name, keys, labels) { return "<div class='fu-opts'>" + keys.map(function (k) { return "<label class='fu-opt'><input type='radio' name='" + name + "' value='" + k + "'><span>" + esc(labels[k]) + "</span></label>"; }).join("") + "</div>"; };
     var d = dialog("Log follow-up — " + r.name,
       "<p class='fu-muted'>Please use the school's official phone to contact the parent. What happened?</p>" +
@@ -195,26 +196,30 @@
       "<label class='fu-opt'><input type='radio' name='oc' value='PROMISED'><span>Payment commitment</span></label>" +
       "<label class='fu-opt'><input type='radio' name='oc' value='REFERRED'><span>Refer to administration</span></label></div>" +
       "<div id='lgNa' hidden><p class='fu-muted'>The student stays in Need a call. You will be reminded to call again in " + RETRY_DAYS + " days.</p></div>" +
-      "<div id='lgPr' hidden><label class='fu-q'>Payment date *</label><input type='date' id='lgD' min='" + tomorrow + "' value=''>" +
-      "<div class='fu-quick'><button type='button' class='fu-btn' data-add='3'>3 days</button><button type='button' class='fu-btn' data-add='7'>1 week</button><button type='button' class='fu-btn' data-add='14'>2 weeks</button></div>" +
+      "<div id='lgPr' hidden><label class='fu-q'>Payment date *</label><input type='date' id='lgD' min='" + tomorrow + "'" + (maxD ? " max='" + maxD + "'" : "") + " value=''>" + (maxD ? "<p class='fu-muted'>You can set a date up to 2 weeks from today (until " + fmtD(maxD) + "). For longer, send the case to administration.</p>" : "") +
+      "<div class='fu-quick'><button type='button' class='fu-btn' data-add='3'>3 days</button><button type='button' class='fu-btn' data-add='7'>1 week</button><button type='button' class='fu-btn' data-add='10'>10 days</button><button type='button' class='fu-btn' data-add='14'>2 weeks</button></div>" +
       "<label class='fu-q'>Committed amount, if the parent said (optional)</label><input type='number' id='lgAmt' min='1' step='1' inputmode='numeric' placeholder='₹'>" +
       "<label class='fu-q'>What did the parent say? (optional)</label>" + radios("cn", NOTE_KEYS, FP.COMMIT_LABEL) + "</div>" +
       "<div id='lgRf' hidden><label class='fu-q'>Why are you referring this case? *</label>" + radios("rr", REASON_KEYS, FP.REFER_LABEL) + "</div>" +
-      "<label class='fu-q'>Remarks (optional)</label><textarea id='lgN' rows='2' maxlength='450' placeholder='Anything else the administrator or the next caller should know'></textarea>", "Save",
+      "<label class='fu-q' id='lgNL'>Remarks (optional)</label><textarea id='lgN' rows='2' maxlength='450' placeholder='Anything else the administrator or the next caller should know'></textarea>", "Save",
       async function (dd) {
         var oc = dd.querySelector("input[name=oc]:checked"); if (!oc) throw new Error("Please choose what happened.");
         var p = { studentUuid: r.studentUuid, outcome: oc.value, remark: dd.querySelector("#lgN").value.trim() };
         if (oc.value === "PROMISED") {
           p.promisedOn = dd.querySelector("#lgD").value; if (!p.promisedOn || p.promisedOn < tomorrow) throw new Error("Please choose a payment date after today.");
+          if (maxD && p.promisedOn > maxD) throw new Error("Teachers can set a date up to 2 weeks from today (" + fmtD(maxD) + "). For longer, send the case to administration.");
           var amt = dd.querySelector("#lgAmt").value; if (amt !== "") { if (!(Number(amt) > 0)) throw new Error("The committed amount must be more than zero."); p.committedAmount = Number(amt); }
           var cn = dd.querySelector("input[name=cn]:checked"); if (cn) p.response = cn.value;
         }
-        if (oc.value === "REFERRED") { var rr = dd.querySelector("input[name=rr]:checked"); if (!rr) throw new Error("Please choose the reason for referring this case."); p.response = rr.value; }
+        if (oc.value === "REFERRED") { var rr = dd.querySelector("input[name=rr]:checked"); if (!rr) throw new Error("Please choose the reason for referring this case."); p.response = rr.value;
+          if (p.remark.replace(/\s+/g, " ").length < 5) throw new Error("Please type the problem in your own words. Administration needs it to act on this case."); }
         await P.api("fuLogContact", [p]); toast("Saved."); await reload();
       });
     var sync = function () {
       var c = d.querySelector("input[name=oc]:checked"), v = c ? c.value : "";
       d.querySelector("#lgNa").hidden = v !== "NO_ANSWER"; d.querySelector("#lgPr").hidden = v !== "PROMISED"; d.querySelector("#lgRf").hidden = v !== "REFERRED";
+      var ref = v === "REFERRED"; d.querySelector("#lgNL").textContent = ref ? "Explain the problem in your own words *" : "Remarks (optional)";
+      d.querySelector("#lgN").placeholder = ref ? "Type what the problem is, e.g. parent lost job, disputes the amount, wants to meet the principal" : "Anything else the administrator or the next caller should know"; d.querySelector("#lgN").required = ref;
     };
     d.addEventListener("click", function (e) { var ad = e.target.closest && e.target.closest("[data-add]"); if (ad) d.querySelector("#lgD").value = addDays(t, +ad.getAttribute("data-add")); });
     d.addEventListener("change", sync); sync();

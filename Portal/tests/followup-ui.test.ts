@@ -147,6 +147,24 @@ describe('teacher follow-up form: three real outcomes, one date', () => {
     ;(dlg().querySelector('[data-add="7"]') as HTMLElement).click(); expect((dlg().querySelector('#lgD') as HTMLInputElement).value).toBe('2026-12-02')
     await save(); const row = T.tables.fu_contacts.find((c: any) => c.student_uuid === 'u2' && c.outcome === 'PROMISED'); expect(row.committed_amount).toBeUndefined(); expect(row.response).toBeNull()
   })
+  it('teacher date: shortcuts are exactly 3 days, 1 week, 10 days, 2 weeks; calendar stops 2 weeks after today', async () => {
+    await boot(teacher); await open('Bala'); pick('oc', 'PROMISED')
+    expect(Array.from(dlg().querySelectorAll('.fu-quick [data-add]')).map((b) => b.textContent)).toEqual(['3 days', '1 week', '10 days', '2 weeks'])
+    const d = dlg().querySelector('#lgD') as HTMLInputElement; expect(d.getAttribute('min')).toBe('2026-11-26'); expect(d.getAttribute('max')).toBe('2026-12-09')
+    ;(dlg().querySelector('[data-add="10"]') as HTMLElement).click(); expect(d.value).toBe('2026-12-05')
+    ;(dlg().querySelector('[data-add="14"]') as HTMLElement).click(); expect(d.value).toBe('2026-12-09')
+    setVal('#lgD', '2026-12-10'); await save(); expect(lastToast()).toMatch(/up to 2 weeks/)
+    expect(T.tables.fu_contacts.some((c: any) => c.student_uuid === 'u2' && c.outcome === 'PROMISED')).toBe(false)
+  })
+  it('Refer to administration: the problem must be typed (mandatory), the label says so', async () => {
+    await boot(teacher); await open('Bala'); pick('oc', 'REFERRED'); pick('rr', 'OTHER')
+    expect(dlg().querySelector('#lgNL')!.textContent).toMatch(/Explain the problem.*\*/)
+    await save(); expect(lastToast()).toMatch(/type the problem/)
+    setVal('#lgN', 'no'); await save(); expect(lastToast()).toMatch(/type the problem/)
+    expect(T.tables.fu_contacts.some((c: any) => c.student_uuid === 'u2' && c.outcome === 'REFERRED')).toBe(false)
+    setVal('#lgN', 'Father lost his job, needs to speak to the principal'); await save()
+    expect(T.tables.fu_contacts.find((c: any) => c.student_uuid === 'u2' && c.outcome === 'REFERRED').referred).toBe(true)
+  })
   it('Refer to administration: six reasons + remarks; a reason is required; goes to the administration queue, not Met', async () => {
     await boot(teacher); await open('Bala'); pick('oc', 'REFERRED')
     expect(Array.from(dlg().querySelectorAll('input[name=rr] + span')).map((s) => s.textContent)).toEqual([

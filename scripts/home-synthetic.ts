@@ -74,3 +74,23 @@ export function homeHandle(fn: string, a: any[]): any | undefined {
   }
   return undefined
 }
+
+/* ---- teacher home (synthetic): same shapes the real teacher APIs return ---- */
+export function teacherHandle(fn: string, a: any[]): any | undefined {
+  const real = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
+  switch (fn) {
+    case 'getClassAttendanceSummary': case 'getHolidaysForDate': return homeHandle(fn, a)
+    case 'getTeacherUpcomingExamsSummary': return [
+      { grade: '8', subject: 'Science', daysLeft: 1, allCompleted: false, dateStr: real, statusMessage: 'Syllabus not added' },
+      { grade: '10', subject: 'Maths', daysLeft: 4, allCompleted: true, dateStr: real },
+      { grade: '6', subject: 'Maths', daysLeft: 9, allCompleted: true, dateStr: real }]
+    case 'marksGetTeacherExamOptions': return { classes: ['8', '9'], options: { '8': [{ bucket: 'FA-1', subject: 'Science' }], '9': [{ bucket: 'FA-1', subject: 'Maths' }] } }
+    case 'getTeacherClassSubjects': return [{ className: '8', subject: 'Science' }, { className: '9', subject: 'Maths' }, { className: '10', subject: 'Maths' }]
+    case 'getSyllabusAndPlansCatalog': {
+      const months = ['June', 'July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March', 'April', 'May']
+      const late = String(a[0]) === '8' ? 3 : String(a[0]) === '9' ? 1 : 0
+      return months.flatMap((m, mi) => [1, 2].map((k) => ({ type: 'Manual', name: m + ' ' + k, targetMonth: m, currentState: mi < 6 && !(mi >= 6 - late && k === 1) ? 'TRUE' : 'FALSE' })))
+    }
+  }
+  return undefined
+}

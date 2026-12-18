@@ -41,11 +41,11 @@ describe('three categories from the ledger', () => {
     expect((await wf('Farid')).group).toBe('MET')
   })
   it('a teacher can never mark met: no outcome produces MET', async () => {
-    for (const o of ['REACHED', 'PROMISED', 'NO_ANSWER', 'REFUSED', 'OTHER', 'REFERRED']) await h.fuLogContact([{ studentUuid: 'u2', outcome: o, promisedOn: o === 'PROMISED' ? '2026-12-30' : undefined, remark: 'Parent says payment is made' }], teacher)
+    for (const o of ['REACHED', 'PROMISED', 'NO_ANSWER', 'REFUSED', 'OTHER', 'REFERRED']) await h.fuLogContact([{ studentUuid: 'u2', outcome: o, promisedOn: o === 'PROMISED' ? '2026-12-05' : undefined, remark: 'Parent says payment is made' }], teacher)
     expect((await wf('Bala')).group).not.toBe('MET')
   })
   it('summary partitions every student into exactly one of CALL/HOLD/MET/ADMIN', async () => {
-    await h.fuLogContact([{ studentUuid: 'u3', outcome: 'REFERRED', response: 'STOP_CALLING' }], teacher)
+    await h.fuLogContact([{ studentUuid: 'u3', outcome: 'REFERRED', response: 'STOP_CALLING', remark: 'Parent cannot pay now' }], teacher)
     await h.fuLogContact([{ studentUuid: 'u4', outcome: 'PROMISED', promisedOn: '2026-12-05' }], teacher)
     const s = (await h.fuMyClass([], teacher)).summary
     expect(s.call + s.hold + s.metLedger + s.adminQueue).toBe(s.total); expect(s.adminQueue).toBe(1); expect(s.hold).toBe(1)
@@ -70,13 +70,13 @@ describe('teacher outcomes', () => {
     await expect(h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER', committedAmount: 100 }], teacher)).rejects.toThrow(/only be recorded with a payment commitment/)
     await expect(h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-05', committedAmount: -5 }], teacher)).rejects.toThrow(/positive/)
     await expect(h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-05', response: 'BOGUS' }], teacher)).rejects.toThrow(/valid note/)
-    await expect(h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'BOGUS' }], teacher)).rejects.toThrow(/valid reason/)
+    await expect(h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'BOGUS', remark: 'Parent cannot pay now' }], teacher)).rejects.toThrow(/valid reason/)
     await expect(h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED' }], teacher)).rejects.toThrow(/promised/i)
   })
   it('legacy outcomes keep working: undated REACHED/REFUSED => Need a call; dated REACHED => On hold until the date (D2)', async () => {
     await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REACHED' }], teacher); expect((await wf('Bala')).group).toBe('CALL')
     await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFUSED' }], teacher); expect((await wf('Bala')).group).toBe('CALL')
-    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REACHED', promisedOn: '2026-12-10' }], teacher); expect(await wf('Bala')).toMatchObject({ group: 'HOLD', until: '2026-12-10' })
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REACHED', promisedOn: '2026-12-09' }], teacher); expect(await wf('Bala')).toMatchObject({ group: 'HOLD', until: '2026-12-09' })
   })
 })
 
@@ -123,7 +123,7 @@ describe('referral and administrator decisions', () => {
   it('after the decision the teacher communicates it: commitment => On hold; no answer => Need a call', async () => {
     await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 3000 }], admin)
     await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher); expect((await wf('Bala')).code).toBe('NO_ANSWER')
-    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-10', committedAmount: 3000 }], teacher); expect((await wf('Bala')).group).toBe('HOLD')
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-09', committedAmount: 3000 }], teacher); expect((await wf('Bala')).group).toBe('HOLD')
   })
   it('On hold decision: stays On hold until the review date, returns ON that date, queue is cleared', async () => {
     await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reason: 'HARDSHIP', reviewOn: '2026-12-10', note: 'family issue' }], admin)
@@ -139,7 +139,7 @@ describe('referral and administrator decisions', () => {
   it('a second referral after a decision returns to the queue; a newer decision supersedes the older', async () => {
     await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reason: 'RECENT_PAYMENT', reviewOn: '2026-12-10' }], admin)
     TODAY = '2026-12-11'
-    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'DISPUTES_AMOUNT' }], teacher); expect((await wf('Bala')).group).toBe('ADMIN')
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'DISPUTES_AMOUNT', remark: 'Parent cannot pay now' }], teacher); expect((await wf('Bala')).group).toBe('ADMIN')
     await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 1000 }], admin); expect((await wf('Bala')).code).toBe('ADMIN_AMOUNT')
   })
   it('administrator view carries the decision; history shows contacts and decisions; audit written; no fee table written', async () => {
@@ -156,7 +156,7 @@ describe('referral and administrator decisions', () => {
 })
 
 describe('more administrator options: amount with optional follow-up date, hold reasons, fee detail', () => {
-  beforeEach(async () => { await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'REFUSED_TO_PAY' }], teacher) })
+  beforeEach(async () => { await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'REFUSED_TO_PAY', remark: 'Parent cannot pay now' }], teacher) })
   it('amount WITHOUT a follow-up date: goes straight to Need a call', async () => {
     await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 2000 }], admin)
     expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'ADMIN_AMOUNT', instruction: { amount: 2000, followUpOn: null } })
@@ -173,7 +173,7 @@ describe('more administrator options: amount with optional follow-up date, hold 
   })
   it('hold needs a reason from the short list; the reason is stored and shown to the teacher', async () => {
     for (const r of ['RECENT_PAYMENT', 'MEET_PRINCIPAL', 'HARDSHIP', 'CONCESSION', 'OTHER']) {
-      await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'OTHER' }], teacher)
+      await h.fuLogContact([{ studentUuid: 'u2', outcome: 'REFERRED', response: 'OTHER', remark: 'Parent cannot pay now' }], teacher)
       await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'HOLD', reason: r, reviewOn: '2026-12-25' }], admin)
       expect((await wf('Bala')).instruction.reason).toBe(r)
     }
@@ -197,3 +197,23 @@ describe('more administrator options: amount with optional follow-up date, hold 
   })
 })
 
+
+describe('teacher limits and mandatory referral reason', () => {
+  const teacherOutcome = (o: any) => h.fuLogContact([{ studentUuid: 'u2', ...o }], teacher)
+  it('a teacher can promise up to 2 weeks from the call date, not beyond', async () => {
+    await teacherOutcome({ outcome: 'PROMISED', promisedOn: '2026-12-09' })                                   // exactly 14 days
+    await expect(teacherOutcome({ outcome: 'PROMISED', promisedOn: '2026-12-10' })).rejects.toThrow(/up to 2 weeks/)
+    await expect(teacherOutcome({ outcome: 'REACHED', promisedOn: '2027-01-30' })).rejects.toThrow(/up to 2 weeks/)
+  })
+  it('administration has no limit on dates', async () => {
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2027-03-01' }], admin)
+    expect((await h.fuContactHistory(['u2'], admin)).some((x: any) => x.promised_on === '2027-03-01')).toBe(true)
+  })
+  it('sending to administration needs a typed reason', async () => {
+    await expect(teacherOutcome({ outcome: 'REFERRED', response: 'OTHER' })).rejects.toThrow(/type the reason/)
+    await expect(teacherOutcome({ outcome: 'REFERRED', response: 'OTHER', remark: '   ' })).rejects.toThrow(/type the reason/)
+    await expect(teacherOutcome({ outcome: 'REFERRED', response: 'OTHER', remark: 'ok' })).rejects.toThrow(/type the reason/)
+    await teacherOutcome({ outcome: 'REFERRED', response: 'OTHER', remark: 'Father lost job, wants to meet principal' })
+    expect((await wf('Bala')).group).toBe('ADMIN')
+  })
+})
