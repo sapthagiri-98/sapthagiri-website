@@ -100,7 +100,7 @@ export function teacherHandle(fn: string, a: any[]): any | undefined {
     case 'getSyllabusAndPlansCatalog': {
       const months = ['June', 'July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March', 'April', 'May']
       const late = String(a[0]) === '8' ? 3 : String(a[0]) === '9' ? 1 : 0
-      return months.flatMap((m, mi) => [1, 2].map((k) => ({ type: 'Manual', name: m + ' ' + k, targetMonth: m, currentState: mi < 6 && !(mi >= 6 - late && k === 1) ? 'TRUE' : 'FALSE' })))
+      return months.flatMap((m, mi) => [1, 2].map((k) => ({ type: 'Manual', name: m + ' ' + k, targetMonth: m, ...(mi === 0 && k === 1 ? { hasSessions: true } : {}), currentState: mi < 6 && !(mi >= 6 - late && k === 1) ? 'TRUE' : 'FALSE' })))
     }
   }
   return undefined

@@ -324,6 +324,25 @@ async function getSyllabusAndPlansCatalog(grade: string, subject: string, _teach
     }
   }
 
+  // Manual lessons keep their Pending / In progress / Done buttons. When session tasks exist for one,
+  // the page also offers "View Sessions" (a flag only: no task totals, so nothing else about the lesson changes).
+  const manualHasSessions = new Set<string>();
+  {
+    const manualBySubject: Record<string, { classes: Set<string>; names: string[] }> = {};
+    for (const l of lessonRows) {
+      if (l.item_type === "AstraGen" || l.item_type === "SpokenEnglish") continue;
+      const g = (manualBySubject[l.subject] ??= { classes: new Set(), names: [] });
+      g.classes.add(l.class); g.names.push(l.name);
+    }
+    for (const [realSubj, g] of Object.entries(manualBySubject)) {
+      try {
+        const rows = await fetchAll("syllabus_session_tasks", "class, lesson_name",
+          (q) => q.in("class", [...g.classes]).eq("subject", realSubj).in("lesson_name", g.names));
+        for (const t of rows) manualHasSessions.add(`${t.class}|${realSubj}|${t.lesson_name}`);
+      } catch (_e) { /* the flag is optional: never block the lesson list */ }
+    }
+  }
+
   const progByKey: Record<string, any> = {};
   if (manualIds.length) {
     const keys = manualIds.map((id: any) => "LESSON::" + id);
@@ -353,6 +372,7 @@ async function getSyllabusAndPlansCatalog(grade: string, subject: string, _teach
       out.push({
         type: "Manual", name: l.name, lessonNo: l.lesson_no, sortOrder: l.sort_order, targetMonth: l.target_month,
         driveLink: l.drive_link, taskKey, currentState: normalizeManualState(prog?.state),
+        ...(manualHasSessions.has(`${l.class}|${l.subject}|${l.name}`) ? { hasSessions: true } : {}),
       });
     }
   }

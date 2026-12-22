@@ -218,7 +218,9 @@
         '<button data-state="FALSE" class="' + (state === "FALSE" ? "on-pending" : "") + '">Pending</button>' +
         '<button data-state="IN_PROGRESS" class="' + (state === "IN_PROGRESS" ? "on-active" : "") + '">In progress</button>' +
         '<button data-state="TRUE" class="' + (state === "TRUE" ? "on-done" : "") + '">Done</button>' +
-        '</div>';
+        '</div>' +
+        /* a Manual lesson that has session tasks also gets View Sessions; its status buttons stay exactly as they are */
+        (item.hasSessions ? '<button class="syl-view" data-sessions="' + esc(item.name) + '" style="margin-top:8px;"><i class="material-icons">play_circle</i> View Sessions</button>' : "");
     }
 
     return '<div class="syl-card ' + stateCls + '" id="sylcard-' + idx + '">' +
