@@ -398,6 +398,7 @@ export interface ClassifyInput {
   holidays?: string[];               // ISO dates the school is closed for this class (Sundays are always skipped)
   nowMin?: number;                   // minutes since midnight, India time (reminders start at REMINDER_MIN)
   reminders?: { contact_id: any; stage: any; sent_at?: any }[];   // WhatsApp reminders the administrator has already sent
+  overrideAt?: string | null;        // when the active administrator override was set (a later teacher contact satisfies a "please call" override)
   noAnswerOff?: boolean;             // two no-answer notices already went out without any payment: the teacher keeps the case
   graceOff?: boolean;                // a previous promise already went through both reminders: no new grace, straight to the teacher
 }
@@ -457,7 +458,12 @@ export function classify(inp: ClassifyInput): Workflow {
   // 4. Existing administrator holds / overrides and system holds
   if (ev.requirement === "HOLD") return w("HOLD", ev.reasonCode, { until: ev.holdUntil });
   if (ev.reasonCode === "YEAR_END") return w("HOLD", "YEAR_END");
-  if (ev.reasonCode === "ADMIN_OVERRIDE") return ["NONE", "REVIEW_LATER"].includes(ev.action) ? w("HOLD", "ADMIN_OVERRIDE") : w("CALL", "ADMIN_OVERRIDE");
+  if (ev.reasonCode === "ADMIN_OVERRIDE") {
+    if (["NONE", "REVIEW_LATER"].includes(ev.action)) return w("HOLD", "ADMIN_OVERRIDE");
+    // "Administration asked for a call": satisfied once the teacher has logged a contact AFTER the override was set. From then on the teacher's own outcome (promise date, no answer, ...) decides.
+    const answered = !!lc && !!inp.overrideAt && ts(lc.created_at) > ts(inp.overrideAt);
+    if (!answered) return w("CALL", "ADMIN_OVERRIDE");
+  }
 
   // 5. Teacher's latest contact (only if newer than any administrator decision)
   const use = lcAfter || !d ? lc : null;

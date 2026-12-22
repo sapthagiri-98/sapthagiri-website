@@ -136,7 +136,7 @@ export function createFollowupService(db: any, opts: { today?: () => string; now
       const graceOff = myRem.some((r: any) => Number(r.stage) === 2 && Number(r.contact_id) !== Number(lastContact?.id) && S(r.sent_at).slice(0, 10) > lastPay);
       const noAnswerOff = myRem.filter((r: any) => Number(r.stage) === 3 && Number(r.contact_id) !== Number(lastContact?.id) && S(r.sent_at).slice(0, 10) > lastPay).length >= 2;
       const workflow = classify({ today: t, ev, lastContact, decision, adminActAt: stamps.length ? stamps[stamps.length - 1] : null, payments: myPays, allocs: myAllocs,
-        holidays, nowMin: nowMin(), reminders: myRem, graceOff, noAnswerOff });
+        holidays, nowMin: nowMin(), reminders: myRem, graceOff, noAnswerOff, overrideAt: ov ? S(ov.set_at || ov.created_at) || null : null });
       if (!internal) return teacherView(s, classCode, ev, { lastContact, restriction, referred, workflow });
       // ---- ADMIN-ONLY projection (amounts allowed) ----
       return {

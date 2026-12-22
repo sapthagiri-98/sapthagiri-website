@@ -222,3 +222,19 @@ describe('teacher limits and mandatory referral reason', () => {
     expect((await wf('Bala')).group).toBe('ADMIN')
   })
 })
+
+describe('administrator "please call" override', () => {
+  it('forces a call until the teacher logs a contact; then the teacher outcome decides; a newer override calls again', async () => {
+    await h.fuSetOverride(['u2', 'FOLLOW_UP', 'Minimum fee must be paid', 'Please call'], admin)
+    expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'ADMIN_OVERRIDE' })
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-05' }], teacher)
+    expect(await wf('Bala')).toMatchObject({ group: 'HOLD', code: 'COMMITMENT', until: '2026-12-05' })
+    await h.fuSetOverride(['u2', 'FOLLOW_UP', 'Call again'], admin)
+    expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'ADMIN_OVERRIDE' })
+  })
+  it('a "no call" override still holds regardless of contacts', async () => {
+    await h.fuSetOverride(['u2', 'NONE', 'sibling arrangement'], admin)
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher)
+    expect(await wf('Bala')).toMatchObject({ group: 'HOLD', code: 'ADMIN_OVERRIDE' })
+  })
+})
