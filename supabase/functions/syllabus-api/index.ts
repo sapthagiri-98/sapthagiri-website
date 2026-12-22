@@ -315,13 +315,21 @@ async function getSyllabusAndPlansCatalog(grade: string, subject: string, _teach
   }
 
   const taskAgg: Record<string, { total: number; done: number }> = {};
+  const uniqTasks: Record<string, Map<string, boolean>> = {};
   for (const [realSubj, g] of Object.entries(astragenBySubject)) {
-    const taskRows = await fetchAll("syllabus_session_tasks", "lesson_name, checked",
+    const taskRows = await fetchAll("syllabus_session_tasks", "lesson_name, session_name, content, checked",
       (q) => q.in("class", [...g.classes]).eq("subject", realSubj).in("lesson_name", g.names));
+    // The lesson window shows one task per session + identical text (ticked if any copy is ticked).
+    // Count progress the same way, so duplicate stored rows cannot hold a finished lesson below 100%.
     for (const t of taskRows) {
-      const agg = (taskAgg[t.lesson_name] ??= { total: 0, done: 0 });
-      agg.total++; if (t.checked) agg.done++;
+      const m = (uniqTasks[t.lesson_name] ??= new Map<string, boolean>());
+      const k = S(t.session_name) + "||" + S(t.content).replace(/\s+/g, " ").trim();
+      m.set(k, !!m.get(k) || !!t.checked);
     }
+  }
+  for (const [ln, m] of Object.entries(uniqTasks)) {
+    let done = 0; for (const v of m.values()) if (v) done++;
+    taskAgg[ln] = { total: m.size, done };
   }
 
   // Manual lessons keep their Pending / In progress / Done buttons. When session tasks exist for one,
@@ -438,12 +446,32 @@ async function saveTaskProgress(taskKey: string, checked: any, teacher: string, 
   if (taskRows && taskRows.length) {
     const newChecked = checked === true;
 
+    // Some lessons store the same instruction more than once under different keys. The window shows them
+    // as one task, so a tick / untick has to reach every identical copy, or it would look undone.
+    let saveKeys: string[] = [key];
+    if (!key.startsWith("SPOKEN::")) {
+      try {
+        const { data: me } = await db.from("syllabus_session_tasks")
+          .select("class, subject, lesson_name, session_name, content").eq("task_key", key).limit(1);
+        const r0 = (me || [])[0];
+        if (r0) {
+          const { data: sib } = await db.from("syllabus_session_tasks")
+            .select("task_key, content").eq("class", r0.class).eq("subject", r0.subject)
+            .eq("lesson_name", r0.lesson_name).eq("session_name", r0.session_name);
+          const norm = (v: any) => S(v).replace(/\s+/g, " ").trim();
+          const want = norm(r0.content);
+          const ks = (sib || []).filter((x: any) => norm(x.content) === want).map((x: any) => S(x.task_key)).filter(Boolean);
+          if (ks.length) saveKeys = [...new Set([key, ...ks])];
+        }
+      } catch (_e) { /* fall back to the single task */ }
+    }
+
     const { data: savedRows, error: saveError } = await db
       .from("syllabus_session_tasks")
       .update({
         checked: newChecked
       })
-      .eq("task_key", key)
+      .in("task_key", saveKeys)
       .select("task_key, checked");
 
     if (saveError) {
@@ -1476,15 +1504,20 @@ async function getManagementTimelineAuditReport() {
 
   const lessons = await fetchAll("syllabus_lessons", "*");
 
-  const taskRows = await fetchAll("syllabus_session_tasks", "class, subject, lesson_name, task_key, content, checked");
+  const taskRows = await fetchAll("syllabus_session_tasks", "class, subject, lesson_name, session_name, task_key, content, checked");
   const taskAgg: Record<string, { total: number; done: number }> = {};
   const spokenTaskRows: Record<string, any[]> = {};
+  const uniqAudit: Record<string, Map<string, boolean>> = {};
   for (const t of taskRows) {
     const k = `${t.class}|${t.subject}|${t.lesson_name}`;
     if (/spoken/i.test(S(t.subject))) { (spokenTaskRows[k] ??= []).push(t); continue; }
-    const agg = (taskAgg[k] ??= { total: 0, done: 0 });
-    agg.total++;
-    if (t.checked) agg.done++;
+    const m = (uniqAudit[k] ??= new Map<string, boolean>());
+    const ck = S(t.session_name) + "||" + S(t.content).replace(/\s+/g, " ").trim();
+    m.set(ck, !!m.get(ck) || !!t.checked);
+  }
+  for (const [k, m] of Object.entries(uniqAudit)) {
+    let done = 0; for (const v of m.values()) if (v) done++;
+    taskAgg[k] = { total: m.size, done };
   }
 
   const progRows = await fetchAll("syllabus_lesson_progress", "task_key, state, completed_on");
