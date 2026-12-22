@@ -53,7 +53,7 @@
 
   // ---------------- wording ----------------
   var OUT = { REACHED: "Spoke to parent", PROMISED: "Payment commitment", NO_ANSWER: "No answer", REFUSED: "Parent refused", REFERRED: "Referred to administration", WRONG_NUMBER: "Wrong number", OTHER: "Other", ADMIN_AMOUNT: "Administration: amount to be paid", ADMIN_HOLD: "Administration: on hold" };
-  var ADMIN_ACT = { ADMIN_DECIDE_AMOUNT: "Decision: amount to be paid", ADMIN_DECIDE_HOLD: "Decision: on hold", SET_HOLD: "Hold set", CLEAR_HOLD: "Hold cleared", SET_OVERRIDE: "Override set", CLEAR_OVERRIDE: "Override cleared", PROPOSE_RESTRICTION: "Restriction proposed", RESTRICTION_AUTHORISED: "Restriction authorised", RESTRICTION_REJECTED: "Restriction rejected", RESTRICTION_LIFTED: "Restriction lifted", SAVE_POLICY: "Policy saved", ASSIGN_INCHARGE: "In-charge assigned", REMOVE_INCHARGE: "In-charge removed", LOG_CONTACT: "Follow-up logged", REFER_TO_ADMIN: "Sent to administration" };
+  var ADMIN_ACT = { REMINDER_SENT: "WhatsApp reminder sent", ADMIN_DECIDE_AMOUNT: "Decision: amount to be paid", ADMIN_DECIDE_HOLD: "Decision: on hold", SET_HOLD: "Hold set", CLEAR_HOLD: "Hold cleared", SET_OVERRIDE: "Override set", CLEAR_OVERRIDE: "Override cleared", PROPOSE_RESTRICTION: "Restriction proposed", RESTRICTION_AUTHORISED: "Restriction authorised", RESTRICTION_REJECTED: "Restriction rejected", RESTRICTION_LIFTED: "Restriction lifted", SAVE_POLICY: "Policy saved", ASSIGN_INCHARGE: "In-charge assigned", REMOVE_INCHARGE: "In-charge removed", LOG_CONTACT: "Follow-up logged", REFER_TO_ADMIN: "Sent to administration" };
   var OVR_LABEL = { NONE: "No action needed", FOLLOW_UP: "Call parent", PRIORITY_FOLLOW_UP: "Call parent (priority)", REVIEW_LATER: "Wait and review later", REFER_ADMIN: "Send to administration" };
 
   // ---------------- presentation (the server decides the state; see followup-presentation.js) ----------------
@@ -240,7 +240,7 @@
   var ADMIN_TAB = "overview", ADMIN_CLASS = "Nursery";
   var CLASSES = ["Nursery", "LKG", "UKG", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
   function adminShell(inner) {
-    var tabs = [["overview", "Overview"], ["class", "Class detail"], ["policy", "Policy & calendar"], ["activity", "Activity & audit"]];
+    var tabs = [["overview", "Overview"], ["class", "Class detail"], ["reminders", "Payment reminders"], ["policy", "Policy & calendar"], ["activity", "Activity & audit"]];
     ROOT.innerHTML = "<div class='fu-title'><h2>Fee Follow-up</h2><span class='fu-badge t-hold'>Administration</span></div><p class='fu-note'>Recommendations only. Nothing here changes fees, payments, attendance or exam eligibility.</p>" +
       "<div class='fu-tabs'>" + tabs.map(function (t) { return "<button class='fu-tab" + (ADMIN_TAB === t[0] ? " on" : "") + "' data-t='" + t[0] + "'>" + t[1] + "</button>"; }).join("") + "</div><div id='fuTab'>" + inner + "</div>";
     ROOT.querySelectorAll(".fu-tab").forEach(function (t) { t.addEventListener("click", function () { ADMIN_TAB = t.getAttribute("data-t"); loadAdmin().catch(function (e) { toast(e.message, false); }); }); });
@@ -288,6 +288,7 @@
         if (e.target.id === "fuDue") { loadAdmin().catch(function (er) { toast(er.message, false); }); }
       });
     } else if (ADMIN_TAB === "class") { await loadAdminClass(); }
+    else if (ADMIN_TAB === "reminders") { await loadReminders(); }
     else if (ADMIN_TAB === "policy") { await loadPolicy(); }
     else { await loadActivity(); }
   }
@@ -383,6 +384,36 @@
       (a.override ? "<button class='fu-btn' data-a='clrov' data-u='" + u + "'>Clear override</button>" : "<button class='fu-btn' data-a='ov' data-u='" + u + "'>Override</button>") +
       (a.restriction && a.restriction.status === "proposed" ? "<button class='fu-btn' data-a='decide' data-u='" + u + "' data-id='" + a.restriction.id + "'>Decide restriction</button>" :
         a.restriction && a.restriction.status === "authorised" ? "<button class='fu-btn' data-a='lift' data-u='" + u + "' data-id='" + a.restriction.id + "'>Lift restriction</button>" : "<button class='fu-btn' data-a='restrict' data-u='" + u + "'>Propose restriction</button>");
+  }
+
+  // ---------------- payment reminders: the administrator sends WhatsApp messages by hand (no automation) ----------------
+  async function loadReminders() {
+    var d = await P.api("fuReminderQueue", []), t = d.today, list = d.reminders || [];
+    var block = function (stage, title, hint) {
+      var rows = list.filter(function (x) { return x.stage === stage; }), todo = rows.filter(function (x) { return !x.sent; }).length;
+      var byClass = {}; rows.forEach(function (x) { (byClass[x.classLabel] = byClass[x.classLabel] || []).push(x); });
+      return "<h3>" + esc(title) + " <span class='fu-muted'>· " + todo + " to send, " + (rows.length - todo) + " sent</span></h3><p class='fu-muted'>" + esc(hint) + "</p>" +
+        (rows.length ? Object.keys(byClass).map(function (c) {
+          return "<div class='fu-muted' style='margin:8px 0 4px'><b>" + esc(c) + "</b></div>" + byClass[c].map(function (x) {
+            var idx = list.indexOf(x), ok = !!FP.waNumber(x.phone);
+            return "<div class='fu-row' style='cursor:default;flex-wrap:wrap" + (x.sent ? ";opacity:.65" : "") + "'><span class='fu-rl'><span class='fu-name'>" + esc(x.name) + "</span><span class='fu-sub'>Promised " + esc(fmtD(x.promisedOn)) +
+              (x.committedAmount != null ? " (" + money(x.committedAmount) + ")" : "") + " · Pending <b>" + money(x.outstanding) + "</b> · Teacher call from " + esc(fmtD(x.callOn)) + "</span></span>" +
+              "<span style='display:flex;gap:6px;align-items:center'>" + (x.sent ? "<span class='fu-badge t-met'>Sent \u2713 " + esc(x.sentBy || "") + "</span>" : "") +
+              "<input data-ph='" + idx + "' value='" + esc(x.phone || "") + "' style='width:120px' aria-label='WhatsApp number'>" +
+              "<button class='fu-btn" + (x.sent ? "" : " primary") + "' data-send='" + idx + "'" + (ok ? "" : " disabled") + ">" + (x.sent ? "Send again" : ok ? "Send on WhatsApp" : "No number") + "</button></span></div>";
+          }).join("");
+        }).join("") : "<div class='fu-empty'>Nothing to send.</div>");
+    };
+    adminShell("<p class='fu-note'>Parents who promised a date and have not paid. You open each WhatsApp message and press Send yourself; nothing is sent automatically. Teachers are asked to call only after both reminders.</p>" +
+      block(2, "Reminder 2", "Second reminder (the working day after the promise date, after 5 PM).") + block(1, "Reminder 1", "Promise date, after 5 PM."));
+    $("fuTab").addEventListener("input", function (e) { var i = e.target.getAttribute && e.target.getAttribute("data-ph"); if (i == null) return; var b = $("fuTab").querySelector("[data-send='" + i + "']"); if (b) b.disabled = !FP.waNumber(e.target.value); });
+    $("fuTab").addEventListener("click", async function (e) {
+      var b = e.target.closest && e.target.closest("[data-send]"); if (!b) return;
+      var x = list[Number(b.getAttribute("data-send"))], num = ($("fuTab").querySelector("[data-ph='" + b.getAttribute("data-send") + "']") || {}).value;
+      var url = FP.waLink(num, FP.reminderText(x, t)); if (!url) { toast("This number is not valid.", false); return; }
+      window.open(url, "_blank", "noopener");
+      try { await P.api("fuMarkReminderSent", [x.studentUuid, x.contactId, x.stage]); toast("Marked as sent."); await loadReminders(); } catch (er) { toast(er.message, false); }
+    });
   }
 
   async function loadActivity() {

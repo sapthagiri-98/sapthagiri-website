@@ -11,6 +11,7 @@
 import {
   Policy, DEFAULT_POLICY, mergePolicy, validatePolicy, normClass, classLabel, sortClasses, classWeight, minimumFor,
   buildAccount, evaluate, teacherView, ACTIONS, Evaluation, phaseFor, R2, classify, COMMIT_NOTES, REFER_REASONS, HOLD_REASONS, addDays,
+  graceFor,
 } from "./followup-engine.ts";
 
 const S = (v: any) => (v == null ? "" : String(v)).trim();
@@ -26,8 +27,11 @@ const clip = (v: any, n: number) => S(v).slice(0, n);
 
 export function istToday(now = new Date()): string { return new Date(now.getTime() + 330 * 60000).toISOString().slice(0, 10); }
 
-export function createFollowupService(db: any, opts: { today?: () => string } = {}) {
+export function istMinutes(now = new Date()): number { const d = new Date(now.getTime() + 330 * 60000); return d.getUTCHours() * 60 + d.getUTCMinutes(); }
+
+export function createFollowupService(db: any, opts: { today?: () => string; nowMin?: () => number } = {}) {
   const today = opts.today || (() => istToday());
+  const nowMin = opts.nowMin || (() => istMinutes());
   const must = (r: any, what: string) => { if (r?.error) throw new Error(`${what}: ${r.error.message}`); return r?.data; };
   const audit = async (who: any, action: string, entity: string, id: any, prev: any, next: any) => {
     // reuses the existing app.audit() helper (writes app.audit_logs)
@@ -73,6 +77,16 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
     const studs = await chunked<any>(uuids, 150, async (p) => must(await db.from("students").select("student_uuid,student_id,name,father_name,phone1,is_active").in("student_uuid", p), "Students") || []);
     return studs.filter((s) => s.is_active !== false).sort((a, b) => S(a.name).localeCompare(S(b.name)));
   }
+  function holidayDates(rows: any[], classCode: string): string[] {
+    const out = new Set<string>();
+    for (const h of rows || []) {
+      const cl = S(h.classes); const list = cl.split(",").map((x) => normClass(x.trim()));
+      if (cl.toUpperCase() !== "ALL" && !list.includes(classCode)) continue;
+      const a = S(h.date_from), b = S(h.date_to) || a; if (!isIso(a) || !isIso(b)) continue;
+      for (let d = a, i = 0; d <= b && i < 400; d = addDays(d, 1), i++) out.add(d);
+    }
+    return [...out];
+  }
   async function evaluateClass(classCode: string, internal: boolean, shared?: { year: string; policy: Policy }) {
     const [year, policy] = shared ? [shared.year, shared.policy] : await Promise.all([currentYear(), loadPolicy()]), t = today();
     const studs = await roster(classCode, year);
@@ -86,13 +100,18 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_restrictions").select("*").in("student_uuid", p).in("status", ["proposed", "authorised"]).order("proposed_at", { ascending: false }), "Restrictions") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_admin_decisions").select("*").in("student_uuid", p).order("decided_at", { ascending: false }), "Decisions") || []),
     ]);
+    const [holRows, remRows] = await Promise.all([
+      db.from("holidays").select("date_from,date_to,classes").then((r: any) => (r?.error ? [] : r?.data) || []),
+      chunked<any>(uuids, 150, async (p) => { const r = await db.from("fu_reminders").select("student_uuid,contact_id,stage,sent_by,sent_at").in("student_uuid", p); return r?.error ? [] : (r?.data || []); }),
+    ]);
+    const holidays = holidayDates(holRows, classCode);
     const payIds = pays.filter((p: any) => !p.void).map((p: any) => p.id);
     const allocs = await chunked<any>(payIds, 150, async (p) => must(await db.from("fee_payment_allocations").select("payment_id,academic_year,fee_type_code,amount").in("payment_id", p), "Allocations") || []);
 
     const by = <T>(rows: any[], key: string) => { const m: Record<string, any[]> = {}; for (const r of rows) (m[S(r[key])] ??= []).push(r); return m; };
     const cBy = by(charges, "student_id"), pBy = by(pays, "student_id"), kBy = by(contacts, "student_uuid"),
       hBy = by(holds, "student_uuid"), oBy = by(overrides, "student_uuid"), rBy = by(restr, "student_uuid"), dBy = by(decisions, "student_uuid");
-    const aByPay = by(allocs, "payment_id");
+    const aByPay = by(allocs, "payment_id"), remBy = by(remRows, "student_uuid");
 
     return studs.map((s: any) => {
       const sid = S(s.student_id), uid = S(s.student_uuid);
@@ -111,7 +130,12 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
       const referred = !!lastContact?.referred;
       const decision = (dBy[uid] || [])[0] || null;
       const stamps = [decision?.decided_at, hold?.set_at || hold?.created_at, ov?.set_at || ov?.created_at].filter(Boolean).map((x: any) => S(x)).sort();
-      const workflow = classify({ today: t, ev, lastContact, decision, adminActAt: stamps.length ? stamps[stamps.length - 1] : null, payments: myPays, allocs: myAllocs });
+      const myRem = remBy[uid] || [];
+      const lastPay = myPays.filter((p: any) => !p.void && isIso(p.pay_date)).map((p: any) => S(p.pay_date)).sort().pop() || "";
+      // a PREVIOUS promise already went through both reminders (and nothing was paid since): this one goes straight to the teacher
+      const graceOff = myRem.some((r: any) => Number(r.stage) === 2 && Number(r.contact_id) !== Number(lastContact?.id) && S(r.sent_at).slice(0, 10) > lastPay);
+      const workflow = classify({ today: t, ev, lastContact, decision, adminActAt: stamps.length ? stamps[stamps.length - 1] : null, payments: myPays, allocs: myAllocs,
+        holidays, nowMin: nowMin(), reminders: myRem, graceOff });
       if (!internal) return teacherView(s, classCode, ev, { lastContact, restriction, referred, workflow });
       // ---- ADMIN-ONLY projection (amounts allowed) ----
       return {
@@ -263,6 +287,39 @@ export function createFollowupService(db: any, opts: { today?: () => string } = 
     /** One call for the whole school. Year + policy are read once, classes are evaluated 4 at a time, and each class returns a
      *  compact row per student (no names / phones / amounts) holding only the fields the browser's bucketOf() needs, so the
      *  Overview is tallied with exactly the same rules as Class detail and every class adds up to its total. */
+    /** Payment reminders queue (Management only): students whose promised date has passed, still inside the grace period,
+     *  with the WhatsApp reminder the administrator should send now. Read-only against the fee ledger. */
+    async fuReminderQueue(_a, who) {
+      requireAdmin(who);
+      const [year, policy] = await Promise.all([currentYear(), loadPolicy()]);
+      const shared = { year, policy }, out: any[] = [], lists: any[][] = new Array(STANDARD_CLASSES.length);
+      let next = 0;
+      const worker = async () => { while (next < STANDARD_CLASSES.length) { const i = next++; lists[i] = await evaluateClass(STANDARD_CLASSES[i], true, shared); } };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      const sentRows = must(await db.from("fu_reminders").select("student_uuid,contact_id,stage,sent_by,sent_at"), "Reminders") || [];
+      lists.forEach((rows, i) => { for (const r of rows) {
+        const wf = r.workflow; if (!wf || wf.code !== "PROMISE_GRACE" || !wf.reminder || wf.reminder.stage < 1) continue;
+        const rem = wf.reminder, sent = sentRows.find((x: any) => S(x.student_uuid) === S(r.studentUuid) && Number(x.contact_id) === Number(rem.contactId) && Number(x.stage) === rem.stage);
+        out.push({ studentUuid: r.studentUuid, studentId: r.studentId, name: r.name, fatherName: r.fatherName, phone: r.phone, classCode: STANDARD_CLASSES[i], classLabel: r.classLabel,
+          stage: rem.stage, contactId: rem.contactId, promisedOn: rem.promisedOn, callOn: rem.callOn, committedAmount: wf.committedAmount,
+          outstanding: r.admin?.outstanding ?? null, sent: !!sent, sentBy: sent ? S(sent.sent_by) : null, sentAt: sent ? S(sent.sent_at) : null });
+      } });
+      out.sort((a, b) => a.stage - b.stage || classWeight(a.classCode) - classWeight(b.classCode) || S(a.name).localeCompare(S(b.name)));
+      return { today: today(), reminders: out };
+    },
+    /** Records that the administrator opened/sent the WhatsApp reminder. Only a record: nothing is sent from the server. */
+    async fuMarkReminderSent(a, who) {
+      requireAdmin(who);
+      const uuid = S(a[0]), contactId = Number(a[1]), stage = Number(a[2]);
+      if (!uuid || !Number.isInteger(contactId) || ![1, 2].includes(stage)) throw new Error("Invalid reminder.");
+      const c = must(await db.from("fu_contacts").select("id,student_uuid").eq("id", contactId).maybeSingle(), "Contact");
+      if (!c || S(c.student_uuid) !== uuid) throw new Error("Reminder does not match this student.");
+      const ex = must(await db.from("fu_reminders").select("id").eq("contact_id", contactId).eq("stage", stage), "Reminder") || [];
+      if (ex.length) return { ok: true, already: true };
+      const ins = must(await db.from("fu_reminders").insert({ student_uuid: uuid, contact_id: contactId, stage, sent_by: S(who.name), sent_at: new Date().toISOString() }).select().single(), "Save reminder");
+      await audit(who, "REMINDER_SENT", "fu_reminders", ins?.id, null, { student: uuid, stage });
+      return { ok: true };
+    },
     async fuAdminOverview(_a, who) {
       requireAdmin(who);
       const [year, policy] = await Promise.all([currentYear(), loadPolicy()]);

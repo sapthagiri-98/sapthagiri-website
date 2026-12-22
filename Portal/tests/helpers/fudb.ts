@@ -2,7 +2,7 @@
 export type Row = Record<string, any>
 export function makeFuDb(seed: Record<string, Row[]> = {}) {
   const tables: Record<string, Row[]> = {}
-  for (const t of ['users','students','student_enrollments','fee_settings','fee_charges','fee_payments','fee_payment_allocations','class_incharge','fu_settings','fu_holds','fu_overrides','fu_contacts','fu_restrictions','fu_admin_decisions','audit_logs']) tables[t] = []
+  for (const t of ['users','students','student_enrollments','fee_settings','fee_charges','fee_payments','fee_payment_allocations','class_incharge','fu_settings','fu_holds','fu_overrides','fu_contacts','fu_restrictions','fu_admin_decisions','fu_reminders','holidays','audit_logs']) tables[t] = []
   for (const [k, v] of Object.entries(seed)) tables[k] = v.map((r) => ({ ...r }))
   const state = { id: 1000, audits: [] as any[], writes: [] as string[], failAudit: false }
   class Q {

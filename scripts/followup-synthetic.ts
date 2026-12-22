@@ -6,7 +6,7 @@ const plus = (d: string, n: number) => minus(d, -n)
 
 export function synthetic() {
   const students: any[] = [], enr: any[] = [], charges: any[] = [], pays: any[] = [], allocs: any[] = [], contacts: any[] = [], holds: any[] = [], ovr: any[] = [], decisions: any[] = []
-  let sn = 0, pid = 100, cid = 1
+  let sn = 0, pid = 100, cid = 1; const reminders: any[] = []
   const users: any[] = [{ id: 1, name: 'Principal', role: 'Management', is_active: true }]
   const inch: any[] = []
   Object.keys(SIZES).forEach((cls, ci) => {
@@ -16,7 +16,7 @@ export function synthetic() {
     for (let k = 0; k < SIZES[cls]; k++) {
       sn++
       const u = 'u' + sn, sid = 'T' + String(sn).padStart(4, '0'), name = 'Student ' + String(sn).padStart(3, '0')
-      students.push({ student_uuid: u, student_id: sid, name, father_name: 'Parent ' + sn, phone1: '0000000000', is_active: true })
+      students.push({ student_uuid: u, student_id: sid, name, father_name: 'Parent ' + sn, phone1: '98480' + String(10000 + sn * 37).slice(-5), is_active: true })
       enr.push({ id: sn, student_uuid: u, academic_year: '2026-27', class: cls, enrollment_type: 'Regular', leaving_date: null })
       charges.push({ student_id: sid, academic_year: '2026-27', fee_type_code: 'TUITION', amount: 35000 })
       const ct = (on: string, outcome: string, extra: any = {}) => contacts.push({ id: cid++, student_uuid: u, class_code: cls, academic_year: '2026-27', contacted_on: on, outcome, created_by: tname, created_at: on + 'T10:00:00Z', ...extra })
@@ -37,10 +37,15 @@ export function synthetic() {
       else if (m === 15) { pay(null, 3000) }                                                                                                      // undated payment -> Awaiting verification
       else if (m >= 16) { pay(minus(TODAY, 5), Math.max(3000, 3000 + (m % 3) * 500)) }                                                            // minimum paid -> Requirement met
       if (sn === 3) ovr.push({ id: 900, student_uuid: u, action: 'FOLLOW_UP', reason: 'Too long wait. Last payment in June', teacher_note: 'Last payment was in June. Minimum fee payment is a must.', expires_on: null, active: true, set_by: 'Principal' })
+      // promise grace period (reminders sent by hand by the administrator): today, yesterday, yesterday with reminder 1 already sent, two days ago
+      if (sn === 24) ct(minus(TODAY, 4), 'PROMISED', { promised_on: TODAY, committed_amount: 3000, response: 'PAY_FULL' })
+      if (sn === 44) ct(minus(TODAY, 5), 'PROMISED', { promised_on: minus(TODAY, 1), committed_amount: 4000 })
+      if (sn === 64) { ct(minus(TODAY, 6), 'PROMISED', { promised_on: minus(TODAY, 1) }); reminders.push({ id: 1, student_uuid: u, contact_id: cid - 1, stage: 1, sent_by: 'Principal', sent_at: minus(TODAY, 1) + 'T12:00:00Z' }) }
+      if (sn === 84) ct(minus(TODAY, 7), 'PROMISED', { promised_on: minus(TODAY, 2), committed_amount: 3500 })
       if (sn === 3) ct(minus(TODAY, 8), 'PROMISED', { promised_on: '2027-01-08', remark: 'Parent will pay after harvest' })                             // override outranks a future promise
     }
   })
   return { users, students, student_enrollments: enr, fee_settings: [{ key: 'CurrentYear', value: '2026-27' }], fee_charges: charges, fee_payments: pays, fee_payment_allocations: allocs,
-    fu_contacts: contacts, fu_holds: holds, fu_overrides: ovr, fu_admin_decisions: decisions, class_incharge: inch }
+    fu_reminders: reminders, fu_contacts: contacts, fu_holds: holds, fu_overrides: ovr, fu_admin_decisions: decisions, class_incharge: inch }
 }
 

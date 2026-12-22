@@ -27,7 +27,7 @@ function seed() {
   return { users, students: st.map((x) => x.s), student_enrollments: st.map((x) => x.e), fee_settings: [{ key: 'CurrentYear', value: '2026-27' }], fee_charges: charges, fee_payments: payments, fee_payment_allocations: allocs }
 }
 let T: ReturnType<typeof makeFuDb>, svc: ReturnType<typeof createFollowupService>, h: any
-beforeEach(() => { T = makeFuDb(seed()); svc = createFollowupService(T.db, { today: () => TODAY }); h = svc.handlers })
+beforeEach(() => { T = makeFuDb(seed()); svc = createFollowupService(T.db, { today: () => TODAY, nowMin: () => 600 }); h = svc.handlers })
 
 describe('in-charge assignment', () => {
   it('admin assigns Nursery in-charge; shows in list; audit written', async () => {

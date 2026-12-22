@@ -197,7 +197,7 @@ export interface EvalInput {
   account: Account;
   payments: { id: number; pay_date: string | null; amount: any; void?: boolean }[];
   allocs: { payment_id: number; amount: any }[];
-  lastContact?: { contacted_on: string; outcome: string; promised_on?: string | null; referred?: boolean } | null;
+  lastContact?: { id?: any; contacted_on: string; outcome: string; promised_on?: string | null; referred?: boolean } | null;
   hold?: { hold_until: string; reason: string } | null;
   override?: { action: Action; teacher_note?: string | null; expires_on?: string | null } | null;
   restriction?: { status: string; scope: string[] } | null;
@@ -386,23 +386,43 @@ export interface Workflow {
   commitNote: string | null;          // quick-select note recorded with a commitment
   instruction: { amount: number | null; note: string; decidedOn: string; kind: "REQUIRE_AMOUNT" | "HOLD"; reason: string; followUpOn: string | null } | null; // administrator decision
   referral: { on: string; reason: string; remark: string } | null;                                                   // pending or latest referral
+  reminder: { stage: 0 | 1 | 2; sent: boolean; promisedOn: string; callOn: string; contactId: number | null } | null;   // PROMISE_GRACE only
 }
 export interface ClassifyInput {
   today: string; ev: Evaluation;
-  lastContact?: { contacted_on: string; outcome: string; promised_on?: string | null; referred?: boolean; created_at?: string; response?: string | null; remark?: string | null; committed_amount?: any } | null;
+  lastContact?: { id?: any; contacted_on: string; outcome: string; promised_on?: string | null; referred?: boolean; created_at?: string; response?: string | null; remark?: string | null; committed_amount?: any } | null;
   decision?: { decision: string; amount?: any; review_on?: string | null; reason_code?: string | null; note?: string | null; decided_at: string } | null;
   adminActAt?: string | null;        // latest administrator action on this student (decision, hold or override) — clears a referral
   payments: { id: number; pay_date: string | null; amount: any; void?: boolean }[];
   allocs: { payment_id: number; amount: any }[];
+  holidays?: string[];               // ISO dates the school is closed for this class (Sundays are always skipped)
+  nowMin?: number;                   // minutes since midnight, India time (reminders start at REMINDER_MIN)
+  reminders?: { contact_id: any; stage: any }[];   // WhatsApp reminders the administrator has already sent
+  graceOff?: boolean;                // a previous promise already went through both reminders: no new grace, straight to the teacher
 }
 export const RETRY_DAYS = 2;
+export const REMINDER_MIN = 17 * 60;    // 5 PM
+
+// Working days = every day except Sundays and school holidays.
+export function isWorkingDay(iso: string, hol: Set<string>): boolean { return new Date(isoToUtc(iso)).getUTCDay() !== 0 && !hol.has(iso); }
+export function nextWorkingDay(iso: string, hol: Set<string>): string { let d = addDays(iso, 1); for (let i = 0; i < 60 && !isWorkingDay(d, hol); i++) d = addDays(d, 1); return d; }
+
+/** Grace period after a promised payment date. Day P: waiting; from 5 PM on P: reminder 1; from 5 PM on the next working day: reminder 2;
+ *  from the working day after that the teacher is asked to call. Returns null once the teacher should call. */
+export function graceFor(promised: string, today: string, nowMin: number, hol: Set<string>) {
+  const d1 = nextWorkingDay(promised, hol), d2 = nextWorkingDay(d1, hol);
+  if (today >= d2) return null;
+  const after = (d: string) => today > d || (today === d && nowMin >= REMINDER_MIN);
+  const stage: 0 | 1 | 2 = after(d1) ? 2 : after(promised) ? 1 : 0;
+  return { stage, callOn: d2 };
+}
 const ts = (s: any) => { const n = Date.parse(S(s)); return isNaN(n) ? 0 : n; };
 
 export function classify(inp: ClassifyInput): Workflow {
   const { today, ev } = inp, lc = inp.lastContact || null, d = inp.decision || null;
   const dec = d ? { amount: d.amount == null ? null : N(d.amount), note: S(d.note), decidedOn: S(d.decided_at).slice(0, 10), kind: S(d.decision) as "REQUIRE_AMOUNT" | "HOLD", reason: S(d.reason_code), followUpOn: d.review_on ? S(d.review_on) : null } : null;
   const base: Workflow = { group: "CALL", code: "CALL_NEEDED", until: null, overdue: false, dueToday: false, retryOn: null,
-    committedAmount: null, commitNote: null, instruction: dec && dec.kind ? dec : null, referral: null };
+    committedAmount: null, commitNote: null, instruction: dec && dec.kind ? dec : null, referral: null, reminder: null };
   const w = (group: Group, code: string, extra: Partial<Workflow> = {}): Workflow => ({ ...base, group, code, ...extra });
 
   // 1. Ledger first: the applicable requirement is cleared (fully paid, or minimum paid with nothing priority/year-end pending).
@@ -443,6 +463,14 @@ export function classify(inp: ClassifyInput): Workflow {
     const commit = { committedAmount: amt, commitNote: S(use.response) || null };
     if (use.promised_on) {
       if (use.promised_on > today) return w("HOLD", "COMMITMENT", { until: use.promised_on, ...commit });
+      if (!inp.graceOff) {
+        const g = graceFor(use.promised_on, today, inp.nowMin ?? 0, new Set(inp.holidays || []));
+        if (g) {
+          const cid = (use as any).id == null ? null : Number((use as any).id);
+          const sent = g.stage > 0 && (inp.reminders || []).some((r) => Number(r.stage) === g.stage && (cid == null || Number(r.contact_id) === cid));
+          return w("HOLD", "PROMISE_GRACE", { until: g.callOn, reminder: { stage: g.stage, sent, promisedOn: use.promised_on, callOn: g.callOn, contactId: cid }, ...commit });
+        }
+      }
       return w("CALL", "COMMITMENT_DUE", { overdue: use.promised_on < today, dueToday: use.promised_on === today, ...commit });
     }
     if (use.outcome === "NO_ANSWER" || use.outcome === "WRONG_NUMBER") {

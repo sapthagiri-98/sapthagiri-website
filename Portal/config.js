@@ -283,7 +283,7 @@ window.PORTAL_CONFIG = {
     "fuMyClass", "fuLogContact", "fuContactHistory",
     "fuAdminClass", "fuAdminOverview", "fuAdminDecide", "fuAdminFeeDetail", "fuGetPolicy", "fuSavePolicy",
     "fuSetHold", "fuClearHold", "fuSetOverride", "fuClearOverride",
-    "fuProposeRestriction", "fuDecideRestriction", "fuAdminActivity"
+    "fuProposeRestriction", "fuDecideRestriction", "fuAdminActivity", "fuReminderQueue", "fuMarkReminderSent"
   ],
 
   /* Redesign navigation flag: true hides the legacy MI / Weekly Verification / Student Growth menu entries (pages stay reachable by URL;

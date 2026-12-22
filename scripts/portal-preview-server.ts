@@ -15,7 +15,7 @@ import { homeHandle, teacherHandle } from './home-synthetic'
 const PORTAL = path.resolve(__dirname, '../Portal')
 const PORT = Number(process.env.PORT || 8790)
 const T = makeFuDb(synthetic())
-const svc = createFollowupService(T.db, { today: () => TODAY })
+const svc = createFollowupService(T.db, { today: () => TODAY, nowMin: () => 18 * 60 })
 const ADMIN_PW = 'admin-test', TEACHER_PW = 'teacher-test'
 const sessions = new Map<string, { name: string; role: string }>()
 const MIME: any = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.json': 'application/json' }

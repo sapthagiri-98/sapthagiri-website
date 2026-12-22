@@ -29,7 +29,7 @@ const pay = (uuidNo: number, date: string, amount: number) => {
   T.tables.fee_payments.push({ id, student_id: 'S' + uuidNo, receipt_year: '2026-27', pay_date: date, amount, void: false })
   T.tables.fee_payment_allocations.push({ payment_id: id, academic_year: '2026-27', fee_type_code: 'TUITION', amount })
 }
-beforeEach(async () => { TODAY = '2026-11-25'; T = makeFuDb(seed()); h = createFollowupService(T.db, { today: () => TODAY }).handlers; await h.fuAssignIncharge(['Nursery', 2], admin) })
+beforeEach(async () => { TODAY = '2026-11-25'; T = makeFuDb(seed()); h = createFollowupService(T.db, { today: () => TODAY, nowMin: () => 600 }).handlers; await h.fuAssignIncharge(['Nursery', 2], admin) })
 
 describe('three categories from the ledger', () => {
   it('unpaid and never contacted => Need a call', async () => { const w = await wf('Bala'); expect(w.group).toBe('CALL'); expect(w.code).toBe('CALL_NEEDED') })
@@ -83,7 +83,7 @@ describe('teacher outcomes', () => {
 describe('automatic return when dates arrive (D3: ON the date) and ledger verification', () => {
   beforeEach(async () => { await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-05' }], teacher) })
   it('day before: still On hold', async () => { TODAY = '2026-12-04'; expect((await wf('Bala')).group).toBe('HOLD') })
-  it('ON the promised date, unpaid: back in Need a call (due today)', async () => { TODAY = '2026-12-05'; expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'COMMITMENT_DUE', dueToday: true, overdue: false }) })
+  it('ON the promised date, unpaid: NOT a call yet — promised, waiting (grace period)', async () => { TODAY = '2026-12-05'; expect(await wf('Bala')).toMatchObject({ group: 'HOLD', code: 'PROMISE_GRACE', dueToday: false, overdue: false, reminder: { stage: 0 } }) })
   it('after the date, unpaid: Need a call and overdue', async () => { TODAY = '2026-12-09'; expect(await wf('Bala')).toMatchObject({ group: 'CALL', overdue: true }) })
   it('date passed and the ledger now shows the requirement met: Payment requirement met', async () => { TODAY = '2026-12-09'; pay(2, '2026-12-04', 2000); expect((await wf('Bala')).group).toBe('MET') })
   it('a verbal "I paid" without a ledger payment never moves it', async () => {

@@ -72,6 +72,12 @@
       case "COMMITMENT":
         p.why = "The parent committed to pay on " + F(w.until) + (w.committedAmount != null ? " (" + money(w.committedAmount) + ")" : "") + ". No call is needed until then.";
         p.extra = (COMMIT_LABEL[w.commitNote] || "") + (remark ? (COMMIT_LABEL[w.commitNote] ? ". " : "") + remark : ""); p.nextLabel = "Back in Need a call on"; p.nextDate = F(w.until); break;
+      case "PROMISE_GRACE": {
+        var rm = w.reminder || {}, st = rm.stage || 0;
+        p.why = "The parent promised to pay on " + F(rm.promisedOn || r.promisedOn) + (w.committedAmount != null ? " (" + money(w.committedAmount) + ")" : "") + ". No call is needed yet \u2014 the office sends the parent WhatsApp reminders first. Call only if it is still unpaid from " + F(w.until) + ".";
+        p.extra = st === 0 ? "Promise date: waiting for payment." : st === 1 ? "Reminder 1 " + (rm.sent ? "sent." : "is with the office.") : "Reminder 2 " + (rm.sent ? "sent." : "is with the office.");
+        p.nextLabel = "Call needed from"; p.nextDate = F(w.until); break;
+      }
       case "COMMITMENT_DUE":
         p.why = w.dueToday ? "The parent's payment date is today and the payment is not recorded yet. Please call the parent." : "Payment promised for " + F(r.promisedOn) + " was not received. Please call the parent again.";
         p.callNow = true; p.nextDate = w.dueToday ? "Call today" : "Call now (overdue)"; break;
@@ -110,7 +116,23 @@
     return t;
   }
 
-  var api = { present: present, tally: tally, merge: merge, GROUP_LABEL: GROUP_LABEL, REFER_LABEL: REFER_LABEL, COMMIT_LABEL: COMMIT_LABEL, HOLD_LABEL: HOLD_LABEL, fmt: fmt, money: money };
+  // ---- WhatsApp payment reminder (sent by hand by the administrator; nothing is sent automatically) ----
+  function waNumber(raw) {
+    var d = String(raw || "").replace(/\D/g, ""); if (d.length === 11 && d.charAt(0) === "0") d = d.slice(1);
+    if (d.length === 10) d = "91" + d; return d.length >= 11 && d.length <= 13 ? d : "";
+  }
+  function reminderText(x, today) {
+    var dt = fmt(x.promisedOn, today), pend = money(x.outstanding), exp = x.committedAmount != null ? money(x.committedAmount) : "";
+    var second = x.stage === 2;
+    var te = "\u0c28\u0c2e\u0c38\u0c4d\u0c15\u0c3e\u0c30\u0c02. \u0c38\u0c2a\u0c4d\u0c24\u0c17\u0c3f\u0c30\u0c3f \u0c2a\u0c3e\u0c20\u0c36\u0c3e\u0c32 \u0c28\u0c41\u0c02\u0c21\u0c3f " + (second ? "\u0c30\u0c46\u0c02\u0c21\u0c35 " : "") + "\u0c17\u0c41\u0c30\u0c4d\u0c24\u0c41 \u0c1a\u0c47\u0c38\u0c4d\u0c24\u0c41\u0c28\u0c4d\u0c28\u0c3e\u0c2e\u0c41. " + x.name + " (" + x.classLabel + ") \u0c2b\u0c40\u0c1c\u0c41 " + dt + " \u0c28 \u0c1a\u0c46\u0c32\u0c4d\u0c32\u0c3f\u0c38\u0c4d\u0c24\u0c3e\u0c30\u0c28\u0c3f \u0c1a\u0c46\u0c2a\u0c4d\u0c2a\u0c3e\u0c30\u0c41." +
+      (exp ? " \u0c2e\u0c40\u0c30\u0c41 \u0c1a\u0c46\u0c2a\u0c4d\u0c2a\u0c3f\u0c28 \u0c2e\u0c4a\u0c24\u0c4d\u0c24\u0c02: " + exp + "." : "") + " \u0c2a\u0c4d\u0c30\u0c38\u0c4d\u0c24\u0c41\u0c24 \u0c2c\u0c15\u0c3e\u0c2f\u0c3f: " + pend + ". \u0c26\u0c2f\u0c1a\u0c47\u0c38\u0c3f \u0c35\u0c40\u0c32\u0c48\u0c28\u0c02\u0c24 \u0c24\u0c4a\u0c02\u0c26\u0c30\u0c17\u0c3e \u0c1a\u0c46\u0c32\u0c4d\u0c32\u0c3f\u0c02\u0c1a\u0c17\u0c32\u0c30\u0c41. \u0c07\u0c2a\u0c4d\u0c2a\u0c1f\u0c3f\u0c15\u0c47 \u0c1a\u0c46\u0c32\u0c4d\u0c32\u0c3f\u0c02\u0c1a\u0c3f\u0c28\u0c1f\u0c4d\u0c32\u0c2f\u0c3f\u0c24\u0c47 \u0c08 \u0c38\u0c02\u0c26\u0c47\u0c36\u0c3e\u0c28\u0c4d\u0c28\u0c3f \u0c2a\u0c1f\u0c4d\u0c1f\u0c3f\u0c02\u0c1a\u0c41\u0c15\u0c4b\u0c35\u0c26\u0c4d\u0c26\u0c41. \u0c27\u0c28\u0c4d\u0c2f\u0c35\u0c3e\u0c26\u0c3e\u0c32\u0c41.";
+    var en = "Dear Parent, this is " + (second ? "a second" : "a gentle") + " reminder from Sapthagiri School. The fee for " + x.name + " (" + x.classLabel + ") was promised for " + dt + "." +
+      (exp ? " Amount you mentioned: " + exp + "." : "") + " Pending balance: " + pend + ". Kindly pay at the earliest. If you have already paid, please ignore this message. Thank you.";
+    return "*Sapthagiri School \u2013 Fee Reminder*\n\n" + te + "\n\n" + en;
+  }
+  function waLink(phone, text) { var n = waNumber(phone); return n ? "https://wa.me/" + n + "?text=" + encodeURIComponent(text) : ""; }
+
+  var api = { present: present, waNumber: waNumber, reminderText: reminderText, waLink: waLink, tally: tally, merge: merge, GROUP_LABEL: GROUP_LABEL, REFER_LABEL: REFER_LABEL, COMMIT_LABEL: COMMIT_LABEL, HOLD_LABEL: HOLD_LABEL, fmt: fmt, money: money };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.FollowupPresentation = api;
 })(typeof window !== "undefined" ? window : globalThis);

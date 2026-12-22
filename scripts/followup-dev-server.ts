@@ -11,7 +11,7 @@ import { synthetic, TODAY } from './followup-synthetic'
 
 const PORTAL = path.resolve(__dirname, '../Portal')
 export function start(port = 8790) {
-  const T = makeFuDb(synthetic()); const svc = createFollowupService(T.db, { today: () => TODAY })
+  const T = makeFuDb(synthetic()); const svc = createFollowupService(T.db, { today: () => TODAY, nowMin: () => 18 * 60 })
   const WHO: any = { admin: { name: 'Principal', role: 'Management' }, teacher: { name: 'Class Ten Teacher', role: 'Teacher' }, teacher4: { name: 'Class 4 Teacher', role: 'Teacher' } }
   const MIME: any = { '.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png', '.jpg': 'image/jpeg' }
   const page = () => {
