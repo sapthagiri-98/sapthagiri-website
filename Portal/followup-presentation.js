@@ -124,12 +124,11 @@
   function reminderText(x, today) {
     var dt = fmt(x.promisedOn, today), pend = money(x.outstanding), has = x.committedAmount != null, amt = has ? money(x.committedAmount) : "", second = x.stage === 2;
     var who = x.name + " (" + x.classLabel + ")";
-    var te = "*" + (second ? "ఫీజు రెండో రిమైండర్" : "ఫీజు రిమైండర్") + "*\n\nనమస్కారం 🙏\n" +
-      (second ? "ఫీజు గురించి మళ్ళీ గుర్తు చేస్తున్నాము. " : "") +
-      who + " ఫీజు" + (has ? "లో " + amt : "") + " " + dt + " నాటికి చెల్లిస్తామని చెప్పారు. ప్రస్తుతం మొత్తం బకాయి " + pend + ". వీలైనంత త్వరగా చెల్లించగలరు. ఇప్పటికే చెల్లించి ఉంటే ఈ మెసేజ్‌ను పట్టించుకోకండి.\n\nధన్యవాదాలు.";
-    var en = "Dear Parent,\n" + (second ? "This is the second reminder about the fee. " : "This is a reminder about the fee. ") +
-      "For " + who + ", you said " + (has ? amt + " would be paid" : "the fee would be paid") + " by " + dt + ". The total pending balance is " + pend + ". Kindly pay at the earliest. If you have already paid, please ignore this message.\n\nThank you.";
-    return te + "\n\n" + en + "\n\n– Principal\nSapthagiri High School E/M";
+    var te = "నమస్కారం. " + (second ? "ఫీజు గురించి మళ్ళీ గుర్తు చేస్తున్నాము. " : "") +
+      who + " ఫీజు" + (has ? "లో " + amt : "") + " " + dt + " నాటికి చెల్లిస్తామని చెప్పారు. ప్రస్తుతం మొత్తం బకాయి " + pend + ". వీలైనంత త్వరగా చెల్లించగలరు. ఇప్పటికే చెల్లించి ఉంటే ఈ మెసేజ్‌ను పట్టించుకోకండి.";
+    var en = (second ? "This is the second reminder about the fee. " : "This is a reminder about the fee. ") +
+      "For " + who + ", you said " + (has ? amt + " would be paid" : "the fee would be paid") + " by " + dt + ". The total pending balance is " + pend + ". Kindly pay at the earliest. If you have already paid, please ignore this message.";
+    return "Dear Parent,\n\n" + te + "\n\n" + en + "\n\n– Principal\nSapthagiri High School E/M";
   }
   function waLink(phone, text) { var n = waNumber(phone); return n ? "https://wa.me/" + n + "?text=" + encodeURIComponent(text) : ""; }
 
