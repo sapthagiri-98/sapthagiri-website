@@ -53,9 +53,14 @@ describe('three categories from the ledger', () => {
 })
 
 describe('teacher outcomes', () => {
-  it('No answer stays in Need a call with the retry date', async () => {
+  it('No answer: teacher is not asked to call again while the office notice is pending; back to Need a call after the retry date', async () => {
     await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher)
-    const w = await wf('Bala'); expect(w.group).toBe('CALL'); expect(w.code).toBe('NO_ANSWER'); expect(w.retryOn).toBe('2026-11-27')
+    let w = await wf('Bala'); expect(w).toMatchObject({ group: 'HOLD', code: 'NO_ANSWER_NOTICE', until: '2026-11-27', retryOn: '2026-11-27', reminder: { stage: 3, sent: false } })
+    TODAY = '2026-11-27'; w = await wf('Bala'); expect(w.group).toBe('CALL'); expect(w.code).toBe('NO_ANSWER'); expect(w.retryOn).toBe('2026-11-27')
+  })
+  it('Wrong number is never held for a WhatsApp notice', async () => {
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'WRONG_NUMBER' }], teacher)
+    expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'NO_ANSWER' })
   })
   it('Payment commitment: one date, optional amount and quick note, goes On hold until the date', async () => {
     await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-05', committedAmount: 5000, response: 'PAY_INSTALMENTS', remark: 'after harvest' }], teacher)
@@ -122,7 +127,7 @@ describe('referral and administrator decisions', () => {
   })
   it('after the decision the teacher communicates it: commitment => On hold; no answer => Need a call', async () => {
     await h.fuAdminDecide([{ studentUuid: 'u2', decision: 'REQUIRE_AMOUNT', amount: 3000 }], admin)
-    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher); expect((await wf('Bala')).code).toBe('NO_ANSWER')
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher); expect((await wf('Bala')).code).toBe('NO_ANSWER_NOTICE')
     await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-09', committedAmount: 3000 }], teacher); expect((await wf('Bala')).group).toBe('HOLD')
   })
   it('On hold decision: stays On hold until the review date, returns ON that date, queue is cleared', async () => {

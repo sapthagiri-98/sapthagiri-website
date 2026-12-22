@@ -386,7 +386,7 @@ export interface Workflow {
   commitNote: string | null;          // quick-select note recorded with a commitment
   instruction: { amount: number | null; note: string; decidedOn: string; kind: "REQUIRE_AMOUNT" | "HOLD"; reason: string; followUpOn: string | null } | null; // administrator decision
   referral: { on: string; reason: string; remark: string } | null;                                                   // pending or latest referral
-  reminder: { stage: 0 | 1 | 2; sent: boolean; promisedOn: string; callOn: string; contactId: number | null } | null;   // PROMISE_GRACE only
+  reminder: { stage: 0 | 1 | 2 | 3; sent: boolean; promisedOn: string; callOn: string; contactId: number | null; contactedOn?: string } | null;   // PROMISE_GRACE (stage 0-2) and NO_ANSWER_NOTICE (stage 3) only
 }
 export interface ClassifyInput {
   today: string; ev: Evaluation;
@@ -397,10 +397,13 @@ export interface ClassifyInput {
   allocs: { payment_id: number; amount: any }[];
   holidays?: string[];               // ISO dates the school is closed for this class (Sundays are always skipped)
   nowMin?: number;                   // minutes since midnight, India time (reminders start at REMINDER_MIN)
-  reminders?: { contact_id: any; stage: any }[];   // WhatsApp reminders the administrator has already sent
+  reminders?: { contact_id: any; stage: any; sent_at?: any }[];   // WhatsApp reminders the administrator has already sent
+  noAnswerOff?: boolean;             // two no-answer notices already went out without any payment: the teacher keeps the case
   graceOff?: boolean;                // a previous promise already went through both reminders: no new grace, straight to the teacher
 }
 export const RETRY_DAYS = 2;
+export const NOANS_HOLD_DAYS = 3;     // teacher is not asked to call for this many days after the administrator sends the no-answer notice
+const istDay = (iso: any) => new Date(Date.parse(S(iso)) + 330 * 60000).toISOString().slice(0, 10);
 export const REMINDER_MIN = 17 * 60;    // 5 PM
 
 // Working days = every day except Sundays and school holidays.
@@ -474,7 +477,14 @@ export function classify(inp: ClassifyInput): Workflow {
       return w("CALL", "COMMITMENT_DUE", { overdue: use.promised_on < today, dueToday: use.promised_on === today, ...commit });
     }
     if (use.outcome === "NO_ANSWER" || use.outcome === "WRONG_NUMBER") {
-      const r = addDays(S(use.contacted_on), RETRY_DAYS); return w("CALL", "NO_ANSWER", { retryOn: r });
+      const r = addDays(S(use.contacted_on), RETRY_DAYS);
+      if (use.outcome === "NO_ANSWER" && !inp.noAnswerOff) {
+        const cid = (use as any).id == null ? null : Number((use as any).id);
+        const rec = (inp.reminders || []).find((x) => Number(x.stage) === 3 && (cid == null || Number(x.contact_id) === cid)) as any;
+        const until = rec && rec.sent_at ? addDays(istDay(rec.sent_at), NOANS_HOLD_DAYS) : r;   // not sent yet: the teacher retries after RETRY_DAYS as before
+        if (until > today) return w("HOLD", "NO_ANSWER_NOTICE", { until, retryOn: r, reminder: { stage: 3, sent: !!rec, promisedOn: "", callOn: until, contactId: cid, contactedOn: S(use.contacted_on) } });
+      }
+      return w("CALL", "NO_ANSWER", { retryOn: r });
     }
   }
   return w("CALL", "CALL_NEEDED");

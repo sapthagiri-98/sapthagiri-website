@@ -396,16 +396,17 @@
         (rows.length ? Object.keys(byClass).map(function (c) {
           return "<div class='fu-muted' style='margin:8px 0 4px'><b>" + esc(c) + "</b></div>" + byClass[c].map(function (x) {
             var idx = list.indexOf(x), ok = !!FP.waNumber(x.phone);
-            return "<div class='fu-row' style='cursor:default;flex-wrap:wrap" + (x.sent ? ";opacity:.65" : "") + "'><span class='fu-rl'><span class='fu-name'>" + esc(x.name) + "</span><span class='fu-sub'>Promised " + esc(fmtD(x.promisedOn)) +
-              (x.committedAmount != null ? " (" + money(x.committedAmount) + ")" : "") + " · Pending <b>" + money(x.outstanding) + "</b> · Teacher call from " + esc(fmtD(x.callOn)) + "</span></span>" +
+            return "<div class='fu-row' style='cursor:default;flex-wrap:wrap" + (x.sent ? ";opacity:.65" : "") + "'><span class='fu-rl'><span class='fu-name'>" + esc(x.name) + "</span><span class='fu-sub'>" + (x.stage === 3 ? "Teacher called, no answer on " + esc(fmtD(x.contactedOn)) : "Promised " + esc(fmtD(x.promisedOn)) +
+              (x.committedAmount != null ? " (" + money(x.committedAmount) + ")" : "")) + " · Pending <b>" + money(x.outstanding) + "</b> · Teacher call from " + esc(fmtD(x.callOn)) + "</span></span>" +
               "<span style='display:flex;gap:6px;align-items:center'>" + (x.sent ? "<span class='fu-badge t-met'>Sent \u2713 " + esc(x.sentBy || "") + "</span>" : "") +
               "<span class='fu-muted'>" + esc(x.phone || "") + "</span>" +
               "<button class='fu-btn" + (x.sent ? "" : " primary") + "' data-send='" + idx + "'" + (ok ? "" : " disabled") + ">" + (x.sent ? "Send again" : ok ? "Send on WhatsApp" : "No number") + "</button></span></div>";
           }).join("");
         }).join("") : "<div class='fu-empty'>Nothing to send.</div>");
     };
-    adminShell("<p class='fu-note'>Parents who promised a date and have not paid. You open each WhatsApp message and press Send yourself; nothing is sent automatically. Teachers are asked to call only after both reminders.</p>" +
-      block(2, "Reminder 2", "Second reminder (the working day after the promise date, after 5 PM).") + block(1, "Reminder 1", "Promise date, after 5 PM."));
+    adminShell("<p class='fu-note'>Parents who promised a date and have not paid, and parents who did not answer the teacher's call. You open each WhatsApp message and press Send yourself; nothing is sent automatically. Teachers are asked to call only after both reminders.</p>" +
+      block(2, "Reminder 2", "Second reminder (the working day after the promise date, after 5 PM).") + block(1, "Reminder 1", "Promise date, after 5 PM.") +
+      block(3, "No answer", "The teacher called and the parent did not answer. Send the notice once; the teacher is not asked to call again for 3 days."));
     $("fuTab").addEventListener("click", async function (e) {
       var b = e.target.closest && e.target.closest("[data-send]"); if (!b) return;
       var x = list[Number(b.getAttribute("data-send"))], num = x.phone;

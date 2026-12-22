@@ -78,3 +78,30 @@ describe('reminder queue and sent marks (Management only)', () => {
     TODAY = '2026-12-09'; NOW = AM; await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-12' }], teacher)
     expect((await wf('Bala')).code).toBe('COMMITMENT'); TODAY = '2026-12-12'; expect(await wf('Bala')).toMatchObject({ group: 'CALL', code: 'COMMITMENT_DUE', dueToday: true }) })
 })
+
+describe('no-answer notice (stage 3)', () => {
+  it('queue lists it, marking sent keeps the teacher off the case for 3 days, then it returns', async () => {
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher)
+    let q = (await h.fuReminderQueue([], admin)).reminders; expect(q).toHaveLength(1); expect(q[0]).toMatchObject({ stage: 3, sent: false, contactedOn: '2026-11-25', promisedOn: null })
+    await h.fuMarkReminderSent(['u2', q[0].contactId, 3], admin); T.tables.fu_reminders[0].sent_at = '2026-11-25T11:00:00Z'
+    q = (await h.fuReminderQueue([], admin)).reminders; expect(q[0]).toMatchObject({ stage: 3, sent: true })
+    const wfOf = async () => (await h.fuMyClass([], teacher)).students.find((s: any) => s.name === 'Bala').workflow
+    TODAY = '2026-11-27'; expect(await wfOf()).toMatchObject({ group: 'HOLD', code: 'NO_ANSWER_NOTICE', until: '2026-11-28' })
+    TODAY = '2026-11-28'; expect(await wfOf()).toMatchObject({ group: 'CALL', code: 'NO_ANSWER' })
+  })
+  it('a no-answer contact cannot be marked as a promise reminder and vice versa; teachers are blocked', async () => {
+    await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher)
+    const cid = T.tables.fu_contacts[0].id
+    await expect(h.fuMarkReminderSent(['u2', cid, 1], admin)).rejects.toThrow(/does not match/)
+    await expect(h.fuMarkReminderSent(['u2', cid, 3], teacher)).rejects.toThrow(/Management only/)
+  })
+  it('after two sent notices without payment the teacher keeps the case', async () => {
+    const wfOf = async () => (await h.fuMyClass([], teacher)).students.find((s: any) => s.name === 'Bala').workflow
+    for (const d of ['2026-11-25', '2026-12-01']) {
+      TODAY = d; await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher)
+      const c = T.tables.fu_contacts[T.tables.fu_contacts.length - 1]; await h.fuMarkReminderSent(['u2', c.id, 3], admin); T.tables.fu_reminders[T.tables.fu_reminders.length - 1].sent_at = d + 'T11:00:00Z'
+    }
+    TODAY = '2026-12-10'; await h.fuLogContact([{ studentUuid: 'u2', outcome: 'NO_ANSWER' }], teacher)
+    expect(await wfOf()).toMatchObject({ group: 'CALL', code: 'NO_ANSWER' })
+  })
+})

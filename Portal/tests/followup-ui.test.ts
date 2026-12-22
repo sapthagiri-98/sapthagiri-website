@@ -82,7 +82,7 @@ describe('teacher dashboard: three categories + separate administration link', (
     await boot(teacher)
     expect(document.body.textContent).toContain('My Class – Fee Follow-up')
     expect(Array.from(document.querySelectorAll('.fu-tile span')).map((c) => c.textContent)).toEqual(['Need a call', 'On hold', 'Payment requirement met'])
-    expect([tileN('call'), tileN('hold'), tileN('met')]).toEqual([6, 5, 2])
+    expect([tileN('call'), tileN('hold'), tileN('met')]).toEqual([5, 6, 2])
     const all = q('.fu-allrow').textContent!
     expect(all).toContain('Sent to administration (1)'); expect(all).toContain('All students (14)')
     expect(6 + 5 + 2 + 1).toBe(14)
@@ -90,8 +90,9 @@ describe('teacher dashboard: three categories + separate administration link', (
   })
   it('every scenario lands in the right category', async () => {
     await boot(teacher)
-    expect(names().sort()).toEqual(['Bala', 'Dinesh', 'Farid', 'Gita', 'Mani', 'Omar'])                 // Need a call
-    await chip('hold'); expect(names().sort()).toEqual(['Chitra', 'Esha', 'Indu', 'Jay', 'Nila'])
+    expect(names().sort()).toEqual(['Bala', 'Dinesh', 'Gita', 'Mani', 'Omar'])                 // Need a call
+    await chip('hold'); expect(names().sort()).toEqual(['Chitra', 'Esha', 'Farid', 'Indu', 'Jay', 'Nila'])
+    expect(cardOf('Farid').textContent).toMatch(/did not answer on 24 Nov.*office sends the parent a WhatsApp notice first.*from 26 Nov/)
     await chip('met'); expect(names().sort()).toEqual(['Anu', 'Kiran'])
     await chip('admin'); expect(names()).toEqual(['Hari'])
   })
@@ -99,7 +100,6 @@ describe('teacher dashboard: three categories + separate administration link', (
     await boot(teacher)
     expect(cardOf('Dinesh').textContent).toContain('OVERDUE'); expect(cardOf('Dinesh').textContent).toMatch(/Payment promised for 20 Nov was not received/)
     
-    expect(cardOf('Farid').textContent).toMatch(/did not answer on 24 Nov.*next call is planned for 26 Nov/)
     expect(cardOf('Gita').textContent).toMatch(/did not answer on 20 Nov\. Please call again/)
     expect(cardOf('Mani').textContent).toMatch(/Administration has decided the amount to be paid/); expect(cardOf('Mani').textContent).toContain('₹8,000'); expect(cardOf('Mani').textContent).toContain('Please clear 8000 this month')
     expect(cardOf('Omar').textContent).toMatch(/review date has arrived/); expect(q('.fu-tile.g-call').textContent).toContain('1 OVERDUE')
@@ -129,7 +129,7 @@ describe('teacher follow-up form: three real outcomes, one date', () => {
     expect((dlg().querySelector('#lgPr') as HTMLElement).hidden).toBe(true); expect((dlg().querySelector('#lgRf') as HTMLElement).hidden).toBe(true)
     setVal('#lgN', 'Phone off'); await save()
     const row = T.tables.fu_contacts.find((c: any) => c.student_uuid === 'u2' && c.outcome === 'NO_ANSWER'); expect(row.remark).toBe('Phone off'); expect(row.promised_on).toBeNull(); expect(row.referred).toBe(false)
-    expect(names()).toContain('Bala')
+    expect(names()).not.toContain('Bala')   // moved out of Need a call: the office sends a WhatsApp notice first
   })
   it('Payment commitment: ONE date + optional amount + quick notes + remarks; student moves to On hold; old records stay', async () => {
     await boot(teacher); await open('Bala'); pick('oc', 'PROMISED')
@@ -204,8 +204,8 @@ describe('administration', () => {
     expect(Array.from(document.querySelectorAll('.fu-sum .fu-sc span')).map((e) => e.textContent)).toEqual(['Total students', 'Need a call', 'On hold', 'Payment requirement met', 'Action pending by administration'])
     expect(Array.from(document.querySelectorAll('.fu-tbl thead th')).map((e) => e.textContent)).toEqual(['Class', 'In-charge', 'Students', 'Need a call', 'On hold', 'Payment requirement met', 'Pending administration'])
     const n = (sel: string) => Number(q(`.fu-sum ${sel} b`).textContent)
-    expect(n('.tot')).toBe(15); expect([n('.g-call'), n('.g-hold'), n('.g-met'), n('.g-admin')]).toEqual([7, 5, 2, 1])
-    expect(q('.fu-bar').textContent).toContain('✓ 7 + 5 + 2 + 1 = 15 students'); expect(q('.fu-sum .g-admin').textContent).toMatch(/Separate queue/)
+    expect(n('.tot')).toBe(15); expect([n('.g-call'), n('.g-hold'), n('.g-met'), n('.g-admin')]).toEqual([6, 6, 2, 1])
+    expect(q('.fu-bar').textContent).toContain('✓ 6 + 6 + 2 + 1 = 15 students'); expect(q('.fu-sum .g-admin').textContent).toMatch(/Separate queue/)
     const rows = Array.from(document.querySelectorAll('.fu-tbl tbody tr')); expect(rows.length).toBe(13)
     const sum = (r: Element) => Array.from(r.querySelectorAll('td.n')).map((c) => Number((c.querySelector('.fu-num') || c.querySelector('b'))!.textContent))
     rows.forEach((r) => { const [stu, call, hold, met, adm] = sum(r); expect(call + hold + met + adm).toBe(stu) })

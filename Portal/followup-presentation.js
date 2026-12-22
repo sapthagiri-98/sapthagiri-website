@@ -78,6 +78,12 @@
         p.extra = st === 0 ? "Promise date: waiting for payment." : st === 1 ? "Reminder 1 " + (rm.sent ? "sent." : "is with the office.") : "Reminder 2 " + (rm.sent ? "sent." : "is with the office.");
         p.nextLabel = "Call needed from"; p.nextDate = F(w.until); break;
       }
+      case "NO_ANSWER_NOTICE": {
+        var rn = w.reminder || {};
+        p.why = "The parent did not answer on " + lastOn + ". No call is needed now \u2014 the office sends the parent a WhatsApp notice first. Call again only if it is still unpaid from " + F(w.until) + ".";
+        p.extra = rn.sent ? "No-answer notice sent." : "No-answer notice is with the office.";
+        p.nextLabel = "Call again on"; p.nextDate = F(w.until); break;
+      }
       case "COMMITMENT_DUE":
         p.why = w.dueToday ? "The parent's payment date is today and the payment is not recorded yet. Please call the parent." : "Payment promised for " + F(r.promisedOn) + " was not received. Please call the parent again.";
         p.callNow = true; p.nextDate = w.dueToday ? "Call today" : "Call now (overdue)"; break;
@@ -124,6 +130,12 @@
   function reminderText(x, today) {
     var dt = fmt(x.promisedOn, today), pend = money(x.outstanding), has = x.committedAmount != null, amt = has ? money(x.committedAmount) : "", second = x.stage === 2;
     var who = x.name + " (" + x.classLabel + ")";
+    var tail = "ప్రస్తుతం మొత్తం బకాయి " + pend + ". ", okTe = "వీలైనంత త్వరగా చెల్లించగలరు. ఇప్పటికే చెల్లించి ఉంటే ఈ మెసేజ్\u200cను పట్టించుకోకండి.";
+    var okEn = "Kindly pay at the earliest. If you have already paid, please ignore this message.";
+    if (x.stage === 3) {
+      return "Dear Parent,\n\nనమస్కారం. " + who + " ఫీజు విషయమై టీచర్ గారు మిమ్మల్ని ఫోన్‌లో సంప్రదించడానికి ప్రయత్నించారు, కానీ మాట్లాడటం సాధ్యపడలేదు. " + tail + okTe +
+        "\n\nThe class teacher tried to reach you by phone regarding the fee of " + who + ", but could not speak with you. The total pending balance is " + pend + ". " + okEn + "\n\n\u2013 Principal\nSapthagiri High School E/M";
+    }
     var te = "నమస్కారం. " + (second ? "ఫీజు గురించి మళ్ళీ గుర్తు చేస్తున్నాము. " : "") +
       who + " ఫీజు" + (has ? "లో " + amt : "") + " " + dt + " నాటికి చెల్లిస్తామని చెప్పారు. ప్రస్తుతం మొత్తం బకాయి " + pend + ". వీలైనంత త్వరగా చెల్లించగలరు. ఇప్పటికే చెల్లించి ఉంటే ఈ మెసేజ్‌ను పట్టించుకోకండి.";
     var en = (second ? "This is the second reminder about the fee. " : "This is a reminder about the fee. ") +

@@ -134,8 +134,9 @@ export function createFollowupService(db: any, opts: { today?: () => string; now
       const lastPay = myPays.filter((p: any) => !p.void && isIso(p.pay_date)).map((p: any) => S(p.pay_date)).sort().pop() || "";
       // a PREVIOUS promise already went through both reminders (and nothing was paid since): this one goes straight to the teacher
       const graceOff = myRem.some((r: any) => Number(r.stage) === 2 && Number(r.contact_id) !== Number(lastContact?.id) && S(r.sent_at).slice(0, 10) > lastPay);
+      const noAnswerOff = myRem.filter((r: any) => Number(r.stage) === 3 && Number(r.contact_id) !== Number(lastContact?.id) && S(r.sent_at).slice(0, 10) > lastPay).length >= 2;
       const workflow = classify({ today: t, ev, lastContact, decision, adminActAt: stamps.length ? stamps[stamps.length - 1] : null, payments: myPays, allocs: myAllocs,
-        holidays, nowMin: nowMin(), reminders: myRem, graceOff });
+        holidays, nowMin: nowMin(), reminders: myRem, graceOff, noAnswerOff });
       if (!internal) return teacherView(s, classCode, ev, { lastContact, restriction, referred, workflow });
       // ---- ADMIN-ONLY projection (amounts allowed) ----
       return {
@@ -298,10 +299,10 @@ export function createFollowupService(db: any, opts: { today?: () => string; now
       await Promise.all([worker(), worker(), worker(), worker()]);
       const sentRows = must(await db.from("fu_reminders").select("student_uuid,contact_id,stage,sent_by,sent_at"), "Reminders") || [];
       lists.forEach((rows, i) => { for (const r of rows) {
-        const wf = r.workflow; if (!wf || wf.code !== "PROMISE_GRACE" || !wf.reminder || wf.reminder.stage < 1) continue;
+        const wf = r.workflow; if (!wf || !["PROMISE_GRACE", "NO_ANSWER_NOTICE"].includes(wf.code) || !wf.reminder || wf.reminder.stage < 1) continue;
         const rem = wf.reminder, sent = sentRows.find((x: any) => S(x.student_uuid) === S(r.studentUuid) && Number(x.contact_id) === Number(rem.contactId) && Number(x.stage) === rem.stage);
         out.push({ studentUuid: r.studentUuid, studentId: r.studentId, name: r.name, fatherName: r.fatherName, phone: r.phone, classCode: STANDARD_CLASSES[i], classLabel: r.classLabel,
-          stage: rem.stage, contactId: rem.contactId, promisedOn: rem.promisedOn, callOn: rem.callOn, committedAmount: wf.committedAmount,
+          stage: rem.stage, contactId: rem.contactId, promisedOn: rem.promisedOn || null, contactedOn: rem.contactedOn || null, callOn: rem.callOn, committedAmount: wf.committedAmount,
           outstanding: r.admin?.outstanding ?? null, sent: !!sent, sentBy: sent ? S(sent.sent_by) : null, sentAt: sent ? S(sent.sent_at) : null });
       } });
       out.sort((a, b) => a.stage - b.stage || classWeight(a.classCode) - classWeight(b.classCode) || S(a.name).localeCompare(S(b.name)));
@@ -311,9 +312,9 @@ export function createFollowupService(db: any, opts: { today?: () => string; now
     async fuMarkReminderSent(a, who) {
       requireAdmin(who);
       const uuid = S(a[0]), contactId = Number(a[1]), stage = Number(a[2]);
-      if (!uuid || !Number.isInteger(contactId) || ![1, 2].includes(stage)) throw new Error("Invalid reminder.");
-      const c = must(await db.from("fu_contacts").select("id,student_uuid").eq("id", contactId).maybeSingle(), "Contact");
-      if (!c || S(c.student_uuid) !== uuid) throw new Error("Reminder does not match this student.");
+      if (!uuid || !Number.isInteger(contactId) || ![1, 2, 3].includes(stage)) throw new Error("Invalid reminder.");
+      const c = must(await db.from("fu_contacts").select("id,student_uuid,outcome").eq("id", contactId).maybeSingle(), "Contact");
+      if (!c || S(c.student_uuid) !== uuid || (stage === 3) !== (S(c.outcome) === "NO_ANSWER")) throw new Error("Reminder does not match this student.");
       const ex = must(await db.from("fu_reminders").select("id").eq("contact_id", contactId).eq("stage", stage), "Reminder") || [];
       if (ex.length) return { ok: true, already: true };
       const ins = must(await db.from("fu_reminders").insert({ student_uuid: uuid, contact_id: contactId, stage, sent_by: S(who.name), sent_at: new Date().toISOString() }).select().single(), "Save reminder");
