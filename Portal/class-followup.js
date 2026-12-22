@@ -399,17 +399,16 @@
             return "<div class='fu-row' style='cursor:default;flex-wrap:wrap" + (x.sent ? ";opacity:.65" : "") + "'><span class='fu-rl'><span class='fu-name'>" + esc(x.name) + "</span><span class='fu-sub'>Promised " + esc(fmtD(x.promisedOn)) +
               (x.committedAmount != null ? " (" + money(x.committedAmount) + ")" : "") + " · Pending <b>" + money(x.outstanding) + "</b> · Teacher call from " + esc(fmtD(x.callOn)) + "</span></span>" +
               "<span style='display:flex;gap:6px;align-items:center'>" + (x.sent ? "<span class='fu-badge t-met'>Sent \u2713 " + esc(x.sentBy || "") + "</span>" : "") +
-              "<input data-ph='" + idx + "' value='" + esc(x.phone || "") + "' style='width:120px' aria-label='WhatsApp number'>" +
+              "<span class='fu-muted'>" + esc(x.phone || "") + "</span>" +
               "<button class='fu-btn" + (x.sent ? "" : " primary") + "' data-send='" + idx + "'" + (ok ? "" : " disabled") + ">" + (x.sent ? "Send again" : ok ? "Send on WhatsApp" : "No number") + "</button></span></div>";
           }).join("");
         }).join("") : "<div class='fu-empty'>Nothing to send.</div>");
     };
     adminShell("<p class='fu-note'>Parents who promised a date and have not paid. You open each WhatsApp message and press Send yourself; nothing is sent automatically. Teachers are asked to call only after both reminders.</p>" +
       block(2, "Reminder 2", "Second reminder (the working day after the promise date, after 5 PM).") + block(1, "Reminder 1", "Promise date, after 5 PM."));
-    $("fuTab").addEventListener("input", function (e) { var i = e.target.getAttribute && e.target.getAttribute("data-ph"); if (i == null) return; var b = $("fuTab").querySelector("[data-send='" + i + "']"); if (b) b.disabled = !FP.waNumber(e.target.value); });
     $("fuTab").addEventListener("click", async function (e) {
       var b = e.target.closest && e.target.closest("[data-send]"); if (!b) return;
-      var x = list[Number(b.getAttribute("data-send"))], num = ($("fuTab").querySelector("[data-ph='" + b.getAttribute("data-send") + "']") || {}).value;
+      var x = list[Number(b.getAttribute("data-send"))], num = x.phone;
       var url = FP.waLink(num, FP.reminderText(x, t)); if (!url) { toast("This number is not valid.", false); return; }
       window.open(url, "_blank", "noopener");
       try { await P.api("fuMarkReminderSent", [x.studentUuid, x.contactId, x.stage]); toast("Marked as sent."); await loadReminders(); } catch (er) { toast(er.message, false); }

@@ -122,13 +122,14 @@
     if (d.length === 10) d = "91" + d; return d.length >= 11 && d.length <= 13 ? d : "";
   }
   function reminderText(x, today) {
-    var dt = fmt(x.promisedOn, today), pend = money(x.outstanding), exp = x.committedAmount != null ? money(x.committedAmount) : "";
-    var second = x.stage === 2;
-    var te = "\u0c28\u0c2e\u0c38\u0c4d\u0c15\u0c3e\u0c30\u0c02. \u0c38\u0c2a\u0c4d\u0c24\u0c17\u0c3f\u0c30\u0c3f \u0c2a\u0c3e\u0c20\u0c36\u0c3e\u0c32 \u0c28\u0c41\u0c02\u0c21\u0c3f " + (second ? "\u0c30\u0c46\u0c02\u0c21\u0c35 " : "") + "\u0c17\u0c41\u0c30\u0c4d\u0c24\u0c41 \u0c1a\u0c47\u0c38\u0c4d\u0c24\u0c41\u0c28\u0c4d\u0c28\u0c3e\u0c2e\u0c41. " + x.name + " (" + x.classLabel + ") \u0c2b\u0c40\u0c1c\u0c41 " + dt + " \u0c28 \u0c1a\u0c46\u0c32\u0c4d\u0c32\u0c3f\u0c38\u0c4d\u0c24\u0c3e\u0c30\u0c28\u0c3f \u0c1a\u0c46\u0c2a\u0c4d\u0c2a\u0c3e\u0c30\u0c41." +
-      (exp ? " \u0c2e\u0c40\u0c30\u0c41 \u0c1a\u0c46\u0c2a\u0c4d\u0c2a\u0c3f\u0c28 \u0c2e\u0c4a\u0c24\u0c4d\u0c24\u0c02: " + exp + "." : "") + " \u0c2a\u0c4d\u0c30\u0c38\u0c4d\u0c24\u0c41\u0c24 \u0c2c\u0c15\u0c3e\u0c2f\u0c3f: " + pend + ". \u0c26\u0c2f\u0c1a\u0c47\u0c38\u0c3f \u0c35\u0c40\u0c32\u0c48\u0c28\u0c02\u0c24 \u0c24\u0c4a\u0c02\u0c26\u0c30\u0c17\u0c3e \u0c1a\u0c46\u0c32\u0c4d\u0c32\u0c3f\u0c02\u0c1a\u0c17\u0c32\u0c30\u0c41. \u0c07\u0c2a\u0c4d\u0c2a\u0c1f\u0c3f\u0c15\u0c47 \u0c1a\u0c46\u0c32\u0c4d\u0c32\u0c3f\u0c02\u0c1a\u0c3f\u0c28\u0c1f\u0c4d\u0c32\u0c2f\u0c3f\u0c24\u0c47 \u0c08 \u0c38\u0c02\u0c26\u0c47\u0c36\u0c3e\u0c28\u0c4d\u0c28\u0c3f \u0c2a\u0c1f\u0c4d\u0c1f\u0c3f\u0c02\u0c1a\u0c41\u0c15\u0c4b\u0c35\u0c26\u0c4d\u0c26\u0c41. \u0c27\u0c28\u0c4d\u0c2f\u0c35\u0c3e\u0c26\u0c3e\u0c32\u0c41.";
-    var en = "Dear Parent, this is " + (second ? "a second" : "a gentle") + " reminder from Sapthagiri School. The fee for " + x.name + " (" + x.classLabel + ") was promised for " + dt + "." +
-      (exp ? " Amount you mentioned: " + exp + "." : "") + " Pending balance: " + pend + ". Kindly pay at the earliest. If you have already paid, please ignore this message. Thank you.";
-    return "*Sapthagiri School \u2013 Fee Reminder*\n\n" + te + "\n\n" + en;
+    var dt = fmt(x.promisedOn, today), pend = money(x.outstanding), has = x.committedAmount != null, amt = has ? money(x.committedAmount) : "", second = x.stage === 2;
+    var who = x.name + " (" + x.classLabel + ")";
+    var te = "*" + (second ? "ఫీజు రెండో రిమైండర్" : "ఫీజు రిమైండర్") + "*\n\nనమస్కారం 🙏\n" +
+      (second ? "ఫీజు గురించి మళ్ళీ గుర్తు చేస్తున్నాము. " : "") +
+      who + " ఫీజు" + (has ? "లో " + amt : "") + " " + dt + " నాటికి చెల్లిస్తామని చెప్పారు. ప్రస్తుతం మొత్తం బకాయి " + pend + ". వీలైనంత త్వరగా చెల్లించగలరు. ఇప్పటికే చెల్లించి ఉంటే ఈ మెసేజ్‌ను పట్టించుకోకండి.\n\nధన్యవాదాలు.";
+    var en = "Dear Parent,\n" + (second ? "This is the second reminder about the fee. " : "This is a reminder about the fee. ") +
+      "For " + who + ", you said " + (has ? amt + " would be paid" : "the fee would be paid") + " by " + dt + ". The total pending balance is " + pend + ". Kindly pay at the earliest. If you have already paid, please ignore this message.\n\nThank you.";
+    return te + "\n\n" + en + "\n\n– Principal\nSapthagiri High School E/M";
   }
   function waLink(phone, text) { var n = waNumber(phone); return n ? "https://wa.me/" + n + "?text=" + encodeURIComponent(text) : ""; }
 
