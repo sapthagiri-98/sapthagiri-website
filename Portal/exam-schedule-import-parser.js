@@ -3,7 +3,7 @@
    Part of Sapthagiri High School ERP Examination Management.
 
    Parses Excel schedule sheets (.xlsx, .xls) using SheetJS, normalizes
-   examination names (CT 1-8, FA 1-4, SA 1-2), verifies dates & weekdays,
+   examination names (CT 1-8, FA 1-4, SA 1-2, Mid Term), verifies dates & weekdays,
    and reconciles parsed entries against existing database examination records
    into New, Changed, and Unchanged categories.
    ========================================================================= */
@@ -70,7 +70,7 @@
     });
   }
 
-  // --- Examination Name Normalization (CT 1-8, FA 1-4, SA 1-2) ---
+  // --- Examination Name Normalization (CT 1-8, FA 1-4, SA 1-2, Mid Term) ---
   function normalizeExamName(raw) {
     if (!raw) return null;
     var s = String(raw).trim()
@@ -98,6 +98,13 @@
     var saMatch = s.match(/^(?:s\.?\s*a\.?|summative(?:\s*assessment)?)[\s-]*([1-2])\b/i);
     if (saMatch) {
       return "Summative Assessment " + saMatch[1];
+    }
+
+    // Mid Term examination (high school, usually classes 6-9). Optional number: "Mid Term", "Midterm Exam", "Mid-Term Examination", "MTE", "Mid Term 2".
+    // Canonical: "Mid Term Examination" (+ " N" when a number is given). Free-standing extra words (e.g. "Midterm Surprise Exam") are NOT accepted.
+    var mtMatch = s.match(/^(?:mid[\s.\-]*term|m\.?\s*t\.?\s*e?\.?)(?:[\s.\-]*(?:exams?|examinations?|tests?|assessments?))?(?:[\s.\-]*([1-3]))?$/i);
+    if (mtMatch) {
+      return "Mid Term Examination" + (mtMatch[1] ? " " + mtMatch[1] : "");
     }
 
     return null; // Not recognized
@@ -293,6 +300,45 @@
 
   // --- Sheet Header Detection ---
   // Expected headers: Exam Name, Maximum Marks, Date, Day, Subject (and optional Class)
+  function scanHeaderRow(sheet, r, decoded) {
+    var rowHeaders = {};
+    var foundCount = 0;
+    for (var c = decoded.s.c; c <= decoded.e.c; c++) {
+      var cellAddr = XLSX.utils.encode_cell({ r: r, c: c });
+      var cell = sheet[cellAddr];
+      if (!cell || cell.v == null) continue;
+
+      var text = String(cell.w || cell.v).trim().toLowerCase();
+
+      // Match Column Types
+      if (rowHeaders.exam == null && /^(exam(?:\s*name)?|examination|assessment|test)$/i.test(text)) {
+        rowHeaders.exam = c; foundCount++;
+      } else if (rowHeaders.marks == null && /^(max(?:imum)?[\s_]*marks?|marks?|m\.?m\.?|max)$/i.test(text)) {
+        rowHeaders.marks = c; foundCount++;
+      } else if (rowHeaders.date == null && /^(exam[\s_]*date|date)$/i.test(text)) {
+        rowHeaders.date = c; foundCount++;
+      } else if (rowHeaders.day == null && /^(day|weekday)$/i.test(text)) {
+        rowHeaders.day = c; foundCount++;
+      } else if (rowHeaders.subject == null && /^(subject|paper|sub)$/i.test(text)) {
+        rowHeaders.subject = c; foundCount++;
+      } else if (rowHeaders.classCol == null && /^(class|grade|standard)$/i.test(text)) {
+        rowHeaders.classCol = c;
+      }
+    }
+    return { rowHeaders: rowHeaders, foundCount: foundCount };
+  }
+
+  function columnsFromHeaders(rowHeaders) {
+    return {
+      exam: rowHeaders.exam != null ? rowHeaders.exam : 0,
+      marks: rowHeaders.marks != null ? rowHeaders.marks : 1,
+      date: rowHeaders.date != null ? rowHeaders.date : 2,
+      day: rowHeaders.day != null ? rowHeaders.day : 3,
+      subject: rowHeaders.subject != null ? rowHeaders.subject : 4,
+      classCol: rowHeaders.classCol != null ? rowHeaders.classCol : null
+    };
+  }
+
   function detectHeaders(sheet, maxScanRows) {
     if (!sheet) return null;
     var ref = sheet['!ref'] || 'A1:A1';
@@ -300,45 +346,10 @@
     var scanLimit = Math.min(decoded.e.r, maxScanRows || 10);
 
     for (var r = decoded.s.r; r <= scanLimit; r++) {
-      var rowHeaders = {};
-      var foundCount = 0;
-
-      for (var c = decoded.s.c; c <= decoded.e.c; c++) {
-        var cellAddr = XLSX.utils.encode_cell({ r: r, c: c });
-        var cell = sheet[cellAddr];
-        if (!cell || cell.v == null) continue;
-
-        var text = String(cell.w || cell.v).trim().toLowerCase();
-
-        // Match Column Types
-        if (!rowHeaders.exam && /^(exam(?:\s*name)?|examination|assessment|test)$/i.test(text)) {
-          rowHeaders.exam = c; foundCount++;
-        } else if (!rowHeaders.marks && /^(max(?:imum)?[\s_]*marks?|marks?|m\.?m\.?|max)$/i.test(text)) {
-          rowHeaders.marks = c; foundCount++;
-        } else if (!rowHeaders.date && /^(exam[\s_]*date|date)$/i.test(text)) {
-          rowHeaders.date = c; foundCount++;
-        } else if (!rowHeaders.day && /^(day|weekday)$/i.test(text)) {
-          rowHeaders.day = c; foundCount++;
-        } else if (!rowHeaders.subject && /^(subject|paper|sub)$/i.test(text)) {
-          rowHeaders.subject = c; foundCount++;
-        } else if (!rowHeaders.classCol && /^(class|grade|standard)$/i.test(text)) {
-          rowHeaders.classCol = c;
-        }
-      }
-
+      var sc = scanHeaderRow(sheet, r, decoded);
       // If at least 3 of the 5 primary headers are found, this is the header row
-      if (foundCount >= 3) {
-        return {
-          headerRow: r,
-          columns: {
-            exam: rowHeaders.exam != null ? rowHeaders.exam : 0,
-            marks: rowHeaders.marks != null ? rowHeaders.marks : 1,
-            date: rowHeaders.date != null ? rowHeaders.date : 2,
-            day: rowHeaders.day != null ? rowHeaders.day : 3,
-            subject: rowHeaders.subject != null ? rowHeaders.subject : 4,
-            classCol: rowHeaders.classCol != null ? rowHeaders.classCol : null
-          }
-        };
+      if (sc.foundCount >= 3) {
+        return { headerRow: r, columns: columnsFromHeaders(sc.rowHeaders) };
       }
     }
 
@@ -363,7 +374,11 @@
     var records = [];
     var warnings = [];
 
+    var activeColumns = headerInfo.columns;
     for (var r = startRow; r <= decoded.e.r; r++) {
+      // A second header line further down (e.g. a Mid Term block under the class tests): switch to its column layout and skip it.
+      var hdr = scanHeaderRow(sheet, r, decoded);
+      if (hdr.foundCount >= 3) { activeColumns = columnsFromHeaders(hdr.rowHeaders); continue; }
       var getVal = function (colIdx) {
         if (colIdx == null) return null;
         var addr = XLSX.utils.encode_cell({ r: r, c: colIdx });
@@ -372,15 +387,16 @@
         return cell.v != null ? cell.v : cell.w;
       };
 
-      var rawExam = getVal(headerInfo.columns.exam);
-      var rawMarks = getVal(headerInfo.columns.marks);
-      var rawDate = getVal(headerInfo.columns.date);
-      var rawDay = getVal(headerInfo.columns.day);
-      var rawSubj = getVal(headerInfo.columns.subject);
-      var rawClass = headerInfo.columns.classCol != null ? getVal(headerInfo.columns.classCol) : null;
+      var rawExam = getVal(activeColumns.exam);
+      var rawMarks = getVal(activeColumns.marks);
+      var rawDate = getVal(activeColumns.date);
+      var rawDay = getVal(activeColumns.day);
+      var rawSubj = getVal(activeColumns.subject);
+      var rawClass = activeColumns.classCol != null ? getVal(activeColumns.classCol) : null;
 
       // Skip empty row
-      if (rawExam == null && rawMarks == null && rawDate == null && rawSubj == null) {
+      var blank = function (v) { return v == null || String(v).trim() === ""; };
+      if (blank(rawExam) && blank(rawMarks) && blank(rawDate) && blank(rawSubj)) {
         continue;
       }
 
@@ -390,7 +406,7 @@
       // 1. Exam Name
       var normExam = normalizeExamName(rawExam);
       if (!normExam) {
-        errors.push("Row " + rowNum + ": Unrecognized exam name '" + (rawExam || '') + "'. Supported: CT 1-8, FA 1-4, SA 1-2.");
+        errors.push("Row " + rowNum + ": Unrecognized exam name '" + (rawExam || '') + "'. Supported: CT 1-8, FA 1-4, SA 1-2, Mid Term.");
       }
 
       // 2. Marks

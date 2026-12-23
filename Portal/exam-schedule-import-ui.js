@@ -154,7 +154,7 @@
             <div class="ex-dropzone" id="exWizDropzone">
               <i class="material-icons">cloud_upload</i>
               <p><b>Click to browse</b> or drag and drop your Excel schedule (.xlsx, .xls)</p>
-              <div class="sub">Auto-detects class sheets: 6, 7, 8, 9, 10 · Supports CT 1–8, FA 1–4, and SA 1–2</div>
+              <div class="sub">Auto-detects class sheets: 6, 7, 8, 9, 10 · Supports CT 1–8, FA 1–4, SA 1–2 and Mid Term</div>
               <input type="file" id="exWizFileInput" accept=".xlsx,.xls" style="display:none;">
             </div>
 

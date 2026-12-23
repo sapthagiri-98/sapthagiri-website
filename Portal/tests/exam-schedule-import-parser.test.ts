@@ -38,12 +38,19 @@ describe('Exam Schedule Import Parser', () => {
       expect(Parser.normalizeExamName('Summative Assessment 2')).toBe('Summative Assessment 2');
     });
 
+    it('recognises Mid Term spellings', () => {
+      for (const v of ['Mid Term', 'Midterm', 'MID TERM', 'Mid-Term', 'Mid Term Exam', 'Mid Term Examination', 'Mid-term Examinations', 'MTE'])
+        expect(Parser.normalizeExamName(v)).toBe('Mid Term Examination');
+      expect(Parser.normalizeExamName('Mid Term 2')).toBe('Mid Term Examination 2');
+      expect(Parser.examNameToBucket('Mid Term Examination')).toBe('');
+    });
     it('rejects unsupported or unrelated exam names', () => {
       expect(Parser.normalizeExamName('CT 9')).toBeNull(); // Only 1-8 supported
       expect(Parser.normalizeExamName('FA 5')).toBeNull(); // Only 1-4 supported
       expect(Parser.normalizeExamName('SA 3')).toBeNull(); // Only 1-2 supported
       expect(Parser.normalizeExamName('Quarterly Exam')).toBeNull();
-      expect(Parser.normalizeExamName('Mid Term 1')).toBeNull();
+      expect(Parser.normalizeExamName('Midterm Surprise Exam')).toBeNull();
+      expect(Parser.normalizeExamName('Mid Term 4')).toBeNull();
       expect(Parser.normalizeExamName('')).toBeNull();
       expect(Parser.normalizeExamName(null)).toBeNull();
     });
@@ -184,6 +191,27 @@ describe('Exam Schedule Import Parser', () => {
       expect(res.records[0].isValid).toBe(true);
       expect(res.records[1].isValid).toBe(false);
       expect(res.records[1].errors[0]).toContain('Unrecognized exam name');
+    });
+  });
+
+  describe('4b. Mid Term rows', () => {
+    it('reads Mid Term rows below the class tests, including a second header line with its own column order', () => {
+      const data = [
+        ['Class 8 Schedule', '', '', '', ''],
+        ['', '', '', '', ''],
+        ['Exam Name', 'Maximum Marks', 'Date', 'Day', 'Subject', 'Syllabus'],
+        ['CT 3', 25, '2026-11-20', 'Friday', 'Mathematics', 'ignored'],
+        ['Mid Term Examination', 80, '2026-12-14', 'Monday', 'Telugu', 'ignored'],
+        ['', '', '', '', ''],
+        ['Exam', 'Date', 'Day', 'Subject', 'Marks'],
+        ['Mid Term', '2026-12-15', 'Tuesday', 'English', 80],
+      ];
+      const res = Parser.parseScheduleSheet(XLSX.utils.aoa_to_sheet(data), { defaultClass: 'Grade 8' });
+      expect(res.records.map((r: any) => [r.examName, r.subject, r.marks, r.date, r.isValid])).toEqual([
+        ['Class Test 3', 'Maths', 25, '2026-11-20', true],
+        ['Mid Term Examination', 'Telugu', 80, '2026-12-14', true],
+        ['Mid Term Examination', 'English', 80, '2026-12-15', true],
+      ]);
     });
   });
 
