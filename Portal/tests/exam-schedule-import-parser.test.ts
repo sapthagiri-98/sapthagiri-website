@@ -42,7 +42,7 @@ describe('Exam Schedule Import Parser', () => {
       for (const v of ['Mid Term', 'Midterm', 'MID TERM', 'Mid-Term', 'Mid Term Exam', 'Mid Term Examination', 'Mid-term Examinations', 'MTE'])
         expect(Parser.normalizeExamName(v)).toBe('Mid Term Examination');
       expect(Parser.normalizeExamName('Mid Term 2')).toBe('Mid Term Examination 2');
-      expect(Parser.examNameToBucket('Mid Term Examination')).toBe('');
+      expect(Parser.examNameToBucket('Mid Term Examination')).toBe('MT');
     });
     it('rejects unsupported or unrelated exam names', () => {
       expect(Parser.normalizeExamName('CT 9')).toBeNull(); // Only 1-8 supported

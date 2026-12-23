@@ -120,6 +120,7 @@
     if (/(?:class\s*test|ct)[\s-]*[56]\b/i.test(en) || /(?:formative\s*assessment|fa)[\s-]*3\b/i.test(en)) return "FA-3";
     if (/(?:class\s*test|ct)[\s-]*[78]\b/i.test(en) || /(?:formative\s*assessment|fa)[\s-]*4\b/i.test(en)) return "FA-4";
     if (/(?:summative\s*assessment|sa)[\s-]*2\b/i.test(en)) return "SA-2";
+    if (/^mid[\s.\-]*term/i.test(en)) return "MT";   // Mid Term has its own lock column (no FA/SA marks structure)
     return "";
   }
 

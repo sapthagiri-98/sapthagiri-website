@@ -36,6 +36,9 @@
 
   var GRADES = ["Nursery", "LKG", "UKG", "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10"];
   var BUCKET_SEQ = ["FA-1", "FA-2", "SA-1", "FA-3", "FA-4", "SA-2"];
+  /* Lock manager also covers the Mid Term examination (bucket "MT"); marks structure (BUCKET_SEQ) is unchanged. */
+  var LOCK_BUCKETS = BUCKET_SEQ.concat(["MT"]);
+  function lockBucketList(list) { var l = (list || BUCKET_SEQ).slice(); if (l.indexOf("MT") < 0) l.push("MT"); return l; }
 
   /* ---------------- inline toast / loading / empty ---------------- */
   function toast(msg, kind) {
@@ -75,7 +78,8 @@
     "SA-1": "SA-1 (Term 1)",
     "FA-3": "FA-3 (CT 5 & 6)",
     "FA-4": "FA-4 (CT 7 & 8)",
-    "SA-2": "SA-2 (Final)"
+    "SA-2": "SA-2 (Final)",
+    "MT": "Mid Term"
   };
   function examBucketForName(en) {
     if (window.ExamScheduleImportParser && window.ExamScheduleImportParser.examNameToBucket) {
@@ -88,6 +92,7 @@
     if (/(?:class\s*test|ct)[\s-]*[56]\b/i.test(en) || /(?:formative\s*assessment|fa)[\s-]*3\b/i.test(en)) return "FA-3";
     if (/(?:class\s*test|ct)[\s-]*[78]\b/i.test(en) || /(?:formative\s*assessment|fa)[\s-]*4\b/i.test(en)) return "FA-4";
     if (/(?:summative\s*assessment|sa)[\s-]*2\b/i.test(en)) return "SA-2";
+    if (/^mid[\s.\-]*term/i.test(String(en || "").trim())) return "MT";
     return "";
   }
 
@@ -1746,7 +1751,7 @@
           });
         }
       } else {
-        var pills = BUCKET_SEQ.map(function (b) {
+        var pills = LOCK_BUCKETS.map(function (b) {
           var lockedCountB = 0;
           matrixRows.forEach(function (r) { if (r.locks && r.locks[b]) lockedCountB++; });
           var bAllLocked = lockedCountB === matrixRows.length;
@@ -1804,7 +1809,7 @@
         return;
       }
 
-      var buckets = st.lockMatrix.buckets || BUCKET_SEQ;
+      var buckets = lockBucketList(st.lockMatrix.buckets);
       var rows = st.lockMatrix.rows || [];
       if (!rows.length) {
         body.innerHTML = '<div class="ex-empty"><i class="material-icons">groups</i>No high-school classes found.</div>';
@@ -1814,7 +1819,7 @@
       var activeBucket = $("exSchLockModalBucketSel") ? $("exSchLockModalBucketSel").value : "";
       var html = '<div class="ex-tablewrap" style="margin:0;"><table class="ex-table" style="font-size:12.5px;"><thead><tr><th class="name" style="width:110px;">Class</th>';
       buckets.forEach(function (b) {
-        var sub = b === "FA-1" ? "CT 1-2" : (b === "FA-2" ? "CT 3-4" : (b === "SA-1" ? "Term 1" : (b === "FA-3" ? "CT 5-6" : (b === "FA-4" ? "CT 7-8" : "Final"))));
+        var sub = b === "FA-1" ? "CT 1-2" : (b === "FA-2" ? "CT 3-4" : (b === "SA-1" ? "Term 1" : (b === "FA-3" ? "CT 5-6" : (b === "FA-4" ? "CT 7-8" : (b === "MT" ? "Mid Term" : "Final")))));
         var isColActive = b === activeBucket;
         var colStyle = isColActive ? 'background:rgba(243,112,33,0.08);border-left:2px solid var(--accent);border-right:2px solid var(--accent);' : '';
         html += '<th style="text-align:center;' + colStyle + '">' + esc(b) + '<br><span style="font-size:10px;font-weight:normal;color:var(--text-muted);">' + esc(sub) + '</span></th>';
@@ -2136,10 +2141,10 @@
       P.api("locksGetMatrix", [], { overlay: false }).then(function (m) { renderLocks(m || { buckets: BUCKET_SEQ, rows: [] }); }).catch(function (e) { $("exLocksBody").innerHTML = '<div class="ex-empty"><i class="material-icons">error_outline</i>' + esc(e.message || e) + "</div>"; });
     }
     function renderLocks(m) {
-      var buckets = m.buckets || BUCKET_SEQ, rows = m.rows || [];
+      var buckets = lockBucketList(m.buckets), rows = m.rows || [];
       if (!rows.length) { $("exLocksBody").innerHTML = '<div class="ex-empty"><i class="material-icons">groups</i>No high-school classes found yet.</div>'; return; }
       var html = '<div class="ex-tablewrap"><table class="ex-table"><thead><tr><th class="name">Class</th>';
-      buckets.forEach(function (b) { html += "<th>" + esc(b) + "</th>"; });
+      buckets.forEach(function (b) { html += "<th>" + esc(b === "MT" ? "Mid Term" : b) + "</th>"; });
       html += "</tr></thead><tbody>";
       rows.forEach(function (row) {
         html += '<tr><td class="name">' + esc(row.class) + "</td>";
@@ -3560,7 +3565,7 @@
             '<div style="display:flex;align-items:center;gap:8px;">' +
               '<label style="font-size:12.5px;font-weight:700;color:var(--text-main);margin:0;">Assessment:</label>' +
               '<select id="exSchLockModalBucketSel" class="mob-select" style="padding:6px 10px;font-size:12.5px;border-radius:6px;border:1px solid var(--border);">' +
-                BUCKET_SEQ.map(function (b) { return '<option value="' + b + '">' + (BUCKET_LABELS[b] || b) + '</option>'; }).join('') +
+                LOCK_BUCKETS.map(function (b) { return '<option value="' + b + '">' + (BUCKET_LABELS[b] || b) + '</option>'; }).join('') +
               '</select>' +
             '</div>' +
             '<div style="display:flex;gap:8px;">' +
@@ -3763,6 +3768,7 @@
       if (/(?:class\s*test|ct)[\s-]*[56]\b/i.test(en) || /(?:formative\s*assessment|fa)[\s-]*3\b/i.test(en)) return "FA-3";
       if (/(?:class\s*test|ct)[\s-]*[78]\b/i.test(en) || /(?:formative\s*assessment|fa)[\s-]*4\b/i.test(en)) return "FA-4";
       if (/(?:summative\s*assessment|sa)[\s-]*2\b/i.test(en)) return "SA-2";
+      if (/^mid[\s.\-]*term/i.test(String(en || "").trim())) return "MT";
       return "";
     }
     function isExamBucketLocked(grade, examName) {
