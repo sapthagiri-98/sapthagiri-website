@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   var session = null, payrollPassword = "", currentMonth = "", rows = [], staff = [], employees = [], aliasData = { linked: [], unlinked: [] }, editing = null, paying = null;
-  var attendanceSummaryMap = {};
+  var attendanceSummaryMap = {}, loadSeq = 0, unlocking = false;
   var mobileState = {
     selectedUserId: null,
     searchQuery: "",
@@ -660,7 +660,7 @@
       Portal.overlay(false);
     }
   }
-  async function loadMonth(targetMonth){
+  async function loadMonth(targetMonth, first){
     if (targetMonth) {
       currentMonth = targetMonth;
     } else {
@@ -670,25 +670,25 @@
     }
     var mInp = document.getElementById("salaryMonth");
     if (mInp) mInp.value = currentMonth;
+    var seq = loadSeq = loadSeq + 1;
     try{
       Portal.overlay(true,"Loading payroll…");
-      var pJobs = [
-        api("payrollBootstrap",[currentMonth,payrollPassword]),
-        Portal.api("getManagementMonthlyBulkPayload",[currentMonth],{overlay:false}).catch(function(){ return null; })
-      ];
-      var res = await Promise.all(pJobs);
-      var data = res[0] || {};
-      var saData = res[1];
+      var data = (await api("payrollBootstrap",[currentMonth,payrollPassword])) || {};
+      if (seq !== loadSeq) return; /* another month was chosen meanwhile */
       rows = data.rows || [];
+      if (Array.isArray(data.staff) && data.month === new Date().toISOString().slice(0,7)) staff = data.staff;
       attendanceSummaryMap = {};
-      if (saData && Array.isArray(saData.summaryReport)) {
-        saData.summaryReport.forEach(function(item) {
+      if (Array.isArray(data.attendanceSummary)) {
+        data.attendanceSummary.forEach(function(item) {
           if (item.userId) attendanceSummaryMap[String(item.userId)] = item;
           if (item.name) attendanceSummaryMap[String(item.name).trim().toLowerCase()] = item;
         });
       }
       render();
-    }catch(e){toast(e.message||String(e),true)}finally{Portal.overlay(false)}
+    }catch(e){
+      if(first)throw e; /* shown in the password box, which stays open */
+      if(seq===loadSeq)toast(e.message||String(e),true);
+    }finally{Portal.overlay(false)}
   }
   function renderAssignments(){
     document.getElementById("monthlyTab").classList.remove("active");
@@ -1079,6 +1079,7 @@
     });
   }
   async function unlock(){
+    if(unlocking||payrollPassword)return; /* Enter fires on key down and on key up: work only once */
     var pInput = document.getElementById('payrollPassword');
     var p = pInput ? pInput.value.trim() : "";
     var err=document.getElementById('payrollPasswordError');
@@ -1086,20 +1087,22 @@
     try{
       if(!p){err.textContent='Enter the payroll password.';err.style.display='block';return}
       err.style.display='none';
+      unlocking=true;
       btn.disabled=true;
       btn.innerHTML='<i class="material-icons spin-icon">sync</i> Checking…';
       Portal.overlay(true,"Checking payroll access…");
-      await api('payrollBootstrap',[new Date().toISOString().slice(0,7),p]);
+      await api('payrollUnlock',[p]);
       payrollPassword=p;
       currentMonth=new Date().toISOString().slice(0,7);
-      btn.innerHTML='<i class="material-icons spin-icon">sync</i> Loading staff…';
-      staff=(await api('payrollStaffList',[currentMonth]))||[];
+      btn.innerHTML='<i class="material-icons spin-icon">sync</i> Loading payroll…';
+      await loadMonth(null,true);
       document.getElementById('payrollPasswordModal').classList.remove('show');
-      await loadMonth();
     }catch(e){
+      payrollPassword="";
       err.textContent=e.message||String(e);
       err.style.display='block';
     }finally{
+      unlocking=false;
       btn.disabled=false;
       btn.innerHTML='<i class="material-icons">lock_open</i>Unlock Payroll';
       Portal.overlay(false);

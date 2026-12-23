@@ -146,7 +146,7 @@ window.PORTAL_CONFIG = {
 
   SUPABASE_PAYROLL_FNS: [
     "payrollStaffList",
-    "payrollBootstrap",
+    "payrollUnlock", "payrollBootstrap",
     "payrollSaveAssignment",
     "payrollAdjustLeave",
     "payrollSaveRow",
