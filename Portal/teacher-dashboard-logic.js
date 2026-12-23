@@ -93,6 +93,12 @@
       return !g.some(gridHasMarks);
     });
   }
+  /* same answer from getTeacherExamsHome().marksStatus: "class|subject|assessment|component" -> true (has marks), false (empty), null (unreadable) */
+  function marksPendingFromStatus(targets, status) {
+    return (targets || []).filter(function (t) {
+      return (t.components.length ? t.components : ["DIRECT"]).every(function (c) { return !!status && status[[t.className, t.subject, t.bucket, c].join("|")] === false; });
+    });
+  }
   function examsView(assigned, pendingMarks, todayIso) {
     var up = upcomingExams(assigned, todayIso), marks = pendingMarks || [], missing = up.filter(function (e) { return !e.hasSyllabus; }).length;
     return { upcoming: up, syllabusMissing: missing, marks: marks, pending: marks.length + missing };
@@ -110,5 +116,5 @@
     return { rows: v.rows, overdue: total, checked: report.length, asked: (pairs || []).length };
   }
 
-  window.TeacherLogic = { cleanName: cleanName, normCampus: normCampus, classAttendance: classAttendance, campusAttendance: campusAttendance, feeView: feeView, examsView: examsView, upcomingExams: upcomingExams, marksTargets: marksTargets, marksPending: marksPending, gridHasMarks: gridHasMarks, syllabusView: syllabusView };
+  window.TeacherLogic = { cleanName: cleanName, normCampus: normCampus, classAttendance: classAttendance, campusAttendance: campusAttendance, feeView: feeView, examsView: examsView, upcomingExams: upcomingExams, marksTargets: marksTargets, marksPending: marksPending, marksPendingFromStatus: marksPendingFromStatus, gridHasMarks: gridHasMarks, syllabusView: syllabusView };
 })();

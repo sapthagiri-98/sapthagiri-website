@@ -10,6 +10,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-session-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Max-Age": "7200", // the browser may reuse its permission check for 2 hours
   "Content-Type": "application/json",
 };
 const okJson = (data: unknown) => new Response(JSON.stringify({ ok: true, data }), { headers: CORS });

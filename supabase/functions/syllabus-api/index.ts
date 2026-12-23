@@ -14,6 +14,7 @@
 // translate / explain buttons return a friendly "not configured" message.
 // =========================================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createAssessmentService } from "../_shared/assessment-service.ts";
 import { spokenStatusFromRows, computeSpokenStatus, filterLegacySyncPayload } from "./spoken-status.ts";
 import { createSpokenService, SPOKEN_BUCKET } from "./spoken-service.ts";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
@@ -23,6 +24,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-session-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Max-Age": "7200", // the browser may reuse its permission check for 2 hours
   "Content-Type": "application/json",
 };
 const okJson  = (data: unknown) => new Response(JSON.stringify({ ok: true,  data }),  { headers: CORS });
@@ -174,20 +176,21 @@ function matchesSyllabusRow(teacherSubject: string, grade: any, rowSubject: stri
 
 // ---- paginated fetch: PostgREST caps a single select() at 1000 rows. ----
 async function fetchAll(table: string, columns: string, build?: (q: any) => any): Promise<any[]> {
-  const PAGE = 1000;
-  let from = 0;
-  const all: any[] = [];
-  for (;;) {
+  const PAGE = 1000, AT_ONCE = 8;
+  const page = async (n: number): Promise<any[]> => {
     let q = db.from(table).select(columns);
     if (build) q = build(q);
-    const { data, error } = await q.range(from, from + PAGE - 1);
+    const { data, error } = await q.range(n * PAGE, n * PAGE + PAGE - 1);
     if (error) throw new Error(error.message);
-    if (!data || !data.length) break;
-    all.push(...data);
-    if (data.length < PAGE) break;
-    from += PAGE;
+    return data || [];
+  };
+  // First page alone (most reads need only one), then the rest several at a time, kept in order.
+  const all = await page(0);
+  if (all.length < PAGE) return all;
+  for (let n = 1; ; n += AT_ONCE) {
+    const batch = await Promise.all(Array.from({ length: AT_ONCE }, (_, i) => page(n + i)));
+    for (const rows of batch) { all.push(...rows); if (rows.length < PAGE) return all; }
   }
-  return all;
 }
 
 // ---- resolve a teacher's raw name via alias ----
@@ -288,23 +291,24 @@ async function getSyllabusAndPlansCatalog(grade: string, subject: string, _teach
   // Spoken English: status is DERIVED from the checklist tasks (never from a
   // separately stored progress row), so ticks and status can never disagree.
   const spokenStatusByKey: Record<string, ReturnType<typeof spokenStatusFromRows>> = {};
-  if (spokenLessons.length) {
+  // The four task/progress reads below do not depend on each other, so they run together.
+  const readSpoken = async () => { if (spokenLessons.length) {
     const bySubj: Record<string, { classes: Set<string>; names: string[] }> = {};
     for (const l of spokenLessons) {
       const g = (bySubj[l.subject] ??= { classes: new Set(), names: [] });
       g.classes.add(l.class); g.names.push(l.name);
     }
     const rowsByKey: Record<string, any[]> = {};
-    for (const [realSubj, g] of Object.entries(bySubj)) {
+    await Promise.all(Object.entries(bySubj).map(async ([realSubj, g]) => {
       const taskRows = await fetchAll("syllabus_session_tasks", "class, lesson_name, task_key, content, checked",
         (q) => q.in("class", [...g.classes]).eq("subject", realSubj).in("lesson_name", g.names));
       for (const t of taskRows) (rowsByKey[`${t.class}|${realSubj}|${t.lesson_name}`] ??= []).push(t);
-    }
+    }));
     for (const l of spokenLessons) {
       const k = `${l.class}|${l.subject}|${l.name}`;
       spokenStatusByKey[k] = spokenStatusFromRows(rowsByKey[k] || []);
     }
-  }
+  } };
 
   // group by the lesson's OWN stored (class, subject) so downstream task
   // queries use the exact strings the tasks were written with.
@@ -316,7 +320,7 @@ async function getSyllabusAndPlansCatalog(grade: string, subject: string, _teach
 
   const taskAgg: Record<string, { total: number; done: number }> = {};
   const uniqTasks: Record<string, Map<string, boolean>> = {};
-  for (const [realSubj, g] of Object.entries(astragenBySubject)) {
+  const readAstragen = () => Promise.all(Object.entries(astragenBySubject).map(async ([realSubj, g]) => {
     const taskRows = await fetchAll("syllabus_session_tasks", "lesson_name, session_name, content, checked",
       (q) => q.in("class", [...g.classes]).eq("subject", realSubj).in("lesson_name", g.names));
     // The lesson window shows one task per session + identical text (ticked if any copy is ticked).
@@ -326,36 +330,37 @@ async function getSyllabusAndPlansCatalog(grade: string, subject: string, _teach
       const k = S(t.session_name) + "||" + S(t.content).replace(/\s+/g, " ").trim();
       m.set(k, !!m.get(k) || !!t.checked);
     }
-  }
-  for (const [ln, m] of Object.entries(uniqTasks)) {
-    let done = 0; for (const v of m.values()) if (v) done++;
-    taskAgg[ln] = { total: m.size, done };
-  }
+  }));
 
   // Manual lessons keep their Pending / In progress / Done buttons. When session tasks exist for one,
   // the page also offers "View Sessions" (a flag only: no task totals, so nothing else about the lesson changes).
   const manualHasSessions = new Set<string>();
-  {
+  const readManual = async () => {
     const manualBySubject: Record<string, { classes: Set<string>; names: string[] }> = {};
     for (const l of lessonRows) {
       if (l.item_type === "AstraGen" || l.item_type === "SpokenEnglish") continue;
       const g = (manualBySubject[l.subject] ??= { classes: new Set(), names: [] });
       g.classes.add(l.class); g.names.push(l.name);
     }
-    for (const [realSubj, g] of Object.entries(manualBySubject)) {
+    await Promise.all(Object.entries(manualBySubject).map(async ([realSubj, g]) => {
       try {
         const rows = await fetchAll("syllabus_session_tasks", "class, lesson_name",
           (q) => q.in("class", [...g.classes]).eq("subject", realSubj).in("lesson_name", g.names));
         for (const t of rows) manualHasSessions.add(`${t.class}|${realSubj}|${t.lesson_name}`);
       } catch (_e) { /* the flag is optional: never block the lesson list */ }
-    }
-  }
+    }));
+  };
 
   const progByKey: Record<string, any> = {};
-  if (manualIds.length) {
+  const readProgress = async () => { if (manualIds.length) {
     const keys = manualIds.map((id: any) => "LESSON::" + id);
     const { data: progRows } = await db.from("syllabus_lesson_progress").select("task_key, state").in("task_key", keys);
     for (const p of progRows || []) progByKey[p.task_key] = p;
+  } };
+  await Promise.all([readSpoken(), readAstragen(), readManual(), readProgress()]);
+  for (const [ln, m] of Object.entries(uniqTasks)) {
+    let done = 0; for (const v of m.values()) if (v) done++;
+    taskAgg[ln] = { total: m.size, done };
   }
 
   const out: any[] = [];
@@ -1403,6 +1408,21 @@ function requireStrictManagement(who: any) {
 // (dependency-injected so they are unit-tested against an in-memory database).
 const spoken = createSpokenService({ db, S, today, lessonNoValue: syllabusLessonNoValue, resolveLesson, fetchAll });
 
+const assessments = createAssessmentService(db);
+const isSpokenSubject = (s: unknown) => /^spoken/i.test(S(s));
+async function gateSpokenLesson(who: any, subject: unknown, lessonName: unknown) {
+  if (!who || who.role === "Management" || who.role === "SyncAgent" || !isSpokenSubject(subject)) return;
+  await assessments.assertLessonAllowed(who, S(lessonName));
+}
+async function gateSpokenTaskKey(who: any, taskKey: unknown) {
+  if (!who || who.role === "Management" || who.role === "SyncAgent") return;
+  const key = S(taskKey); if (!/^SPOKEN::/i.test(key)) return;
+  const { data } = await db.from("syllabus_session_tasks").select("subject, lesson_name").eq("task_key", key).limit(1);
+  const r = (data || [])[0];
+  if (r) await gateSpokenLesson(who, r.subject, r.lesson_name);
+  else { const m = /::(\d{1,3})::/.exec(key); if (m) await gateSpokenLesson(who, "Spoken English", "Day " + m[1]); }
+}
+
 async function triggerSpokenEnglishSync(customPat?: string) {
   const token = S(customPat) || Deno.env.get("GITHUB_TOKEN") || Deno.env.get("GH_PAT");
   const repo = "sapthagiri-98/sapthagiri-website";
@@ -1489,8 +1509,26 @@ async function getSpokenEnglishSyncStatus(customPat?: string) {
 // =========================================================================
 // MANAGEMENT — timeline / audit report (bulk, paginated)
 // =========================================================================
+/* Teacher home card: every class-subject of the teacher with its lessons' state, in ONE call
+   (the browser used to ask once per class-subject). Read-only. A list that cannot be read is null. */
+async function getTeacherSyllabusHome(teacher: string) {
+  const pairs = (await getTeacherClassSubjects(teacher)).slice(0, 14);
+  const catalogs = await Promise.all(pairs.map(async (p: any) => {
+    try {
+      return (await getSyllabusAndPlansCatalog(p.className, p.subject, teacher))
+        .map((l: any) => ({ type: l.type, targetMonth: l.targetMonth, currentState: l.currentState }));
+    } catch (_e) { return null; }
+  }));
+  return { pairs, catalogs };
+}
+
 async function getManagementTimelineAuditReport() {
-  const ttRows = await fetchAll("hw_timetable", "class, subject, teacher_name", (q) => q.eq("is_activity", false));
+  const [ttRows, lessons, taskRows, progRows] = await Promise.all([
+    fetchAll("hw_timetable", "class, subject, teacher_name", (q) => q.eq("is_activity", false)),
+    fetchAll("syllabus_lessons", "*"),
+    fetchAll("syllabus_session_tasks", "class, subject, lesson_name, session_name, task_key, content, checked"),
+    fetchAll("syllabus_lesson_progress", "task_key, state, completed_on"),
+  ]);
   const seenPair = new Set<string>();
   const pairs: { grade: string; subject: string; teacherName: string }[] = [];
   for (const r of ttRows) {
@@ -1502,9 +1540,6 @@ async function getManagementTimelineAuditReport() {
     pairs.push({ grade: cls, subject: subj, teacherName: tch });
   }
 
-  const lessons = await fetchAll("syllabus_lessons", "*");
-
-  const taskRows = await fetchAll("syllabus_session_tasks", "class, subject, lesson_name, session_name, task_key, content, checked");
   const taskAgg: Record<string, { total: number; done: number }> = {};
   const spokenTaskRows: Record<string, any[]> = {};
   const uniqAudit: Record<string, Map<string, boolean>> = {};
@@ -1520,7 +1555,6 @@ async function getManagementTimelineAuditReport() {
     taskAgg[k] = { total: m.size, done };
   }
 
-  const progRows = await fetchAll("syllabus_lesson_progress", "task_key, state, completed_on");
   const progByKey: Record<string, any> = {};
   for (const p of progRows) progByKey[p.task_key] = p;
 
@@ -1579,15 +1613,16 @@ async function getManagementTimelineAuditReport() {
 // =========================================================================
 const HANDLERS: Record<string, (a: any[], who: any) => Promise<any>> = {
   getTeacherClassSubjects:        (a) => getTeacherClassSubjects(S(a[0])),
+  getTeacherSyllabusHome:         (a) => getTeacherSyllabusHome(S(a[0])),
   getSyllabusAndPlansCatalog:     (a) => getSyllabusAndPlansCatalog(S(a[0]), S(a[1]), S(a[2])),
   extractTasksFromDrivePDF:       (a) => extractTasksFromDrivePDF(S(a[0]), S(a[1]), S(a[2]), S(a[3])),
   getManagementLessonTasks: async (a, w) => {
     if (!w || w.role !== "Management") throw new Error("Management only.");
     return getManagementLessonTasks(S(a[0]), S(a[1]), S(a[2]));
   },
-  saveTaskProgress:               (a) => saveTaskProgress(S(a[0]), a[1], S(a[2]), S(a[3])),
+  saveTaskProgress: async (a, w) => { await gateSpokenTaskKey(w, a[0]); return saveTaskProgress(S(a[0]), a[1], S(a[2]), S(a[3])); },
   regenerateTeluguForTask:        (a) => regenerateTeluguForTask(S(a[0]), S(a[1]), S(a[2]), S(a[3])),
-  getSessionDetailedExplanation:  (a) => getSessionDetailedExplanation(S(a[0]), S(a[1]), S(a[2]), S(a[3]), !!a[4]),
+  getSessionDetailedExplanation: async (a, w) => { await gateSpokenLesson(w, a[1], a[2]); return getSessionDetailedExplanation(S(a[0]), S(a[1]), S(a[2]), S(a[3]), !!a[4]); },
   getManagementTimelineAuditReport: async (_a, w) => {
     if (!w || w.role !== "Management") throw new Error("Management only.");
     return getManagementTimelineAuditReport();
@@ -1609,6 +1644,7 @@ const HANDLERS: Record<string, (a: any[], who: any) => Promise<any>> = {
     return reorderSyllabusLessons(a[0]);
   },
   saveSpokenChecklist: async (a, w) => {
+    await gateSpokenLesson(w, a[1], a[2]);
     return spoken.saveSpokenChecklist(S(a[0]), S(a[1]), S(a[2]), a[3], S(a[4]) || S(w?.name), S(a[5]));
   },
   getSpokenLessonIndex: async (_a, w) => {

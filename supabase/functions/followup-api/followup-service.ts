@@ -87,24 +87,20 @@ export function createFollowupService(db: any, opts: { today?: () => string; now
     }
     return [...out];
   }
-  async function evaluateClass(classCode: string, internal: boolean, shared?: { year: string; policy: Policy }) {
-    const [year, policy] = shared ? [shared.year, shared.policy] : await Promise.all([currentYear(), loadPolicy()]), t = today();
-    const studs = await roster(classCode, year);
+  /** Everything evaluateClass() reads, for a given list of students. */
+  async function loadFacts(studs: any[]) {
     const sids = studs.map((s: any) => S(s.student_id)).filter(Boolean), uuids = studs.map((s: any) => S(s.student_uuid));
-    const [charges, pays, contacts, holds, overrides, restr, decisions] = await Promise.all([
-      chunked<any>(sids, 150, async (p) => must(await db.from("fee_charges").select("student_id,academic_year,fee_type_code,amount").in("student_id", p), "Charges") || []),
-      chunked<any>(sids, 150, async (p) => must(await db.from("fee_payments").select("id,student_id,receipt_year,pay_date,amount,void").in("student_id", p), "Payments") || []),
-      chunked<any>(uuids, 150, async (p) => must(await db.from("fu_contacts").select("*").in("student_uuid", p).order("created_at", { ascending: false }), "Contacts") || []),
+    const [charges, pays, contacts, holds, overrides, restr, decisions, holRows, remRows] = await Promise.all([
+      chunked<any>(sids, 50, async (p) => must(await db.from("fee_charges").select("student_id,academic_year,fee_type_code,amount").in("student_id", p), "Charges") || []),
+      chunked<any>(sids, 50, async (p) => must(await db.from("fee_payments").select("id,student_id,receipt_year,pay_date,amount,void").in("student_id", p), "Payments") || []),
+      chunked<any>(uuids, 50, async (p) => must(await db.from("fu_contacts").select("*").in("student_uuid", p).order("created_at", { ascending: false }), "Contacts") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_holds").select("*").in("student_uuid", p).eq("active", true), "Holds") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_overrides").select("*").in("student_uuid", p).eq("active", true), "Overrides") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_restrictions").select("*").in("student_uuid", p).in("status", ["proposed", "authorised"]).order("proposed_at", { ascending: false }), "Restrictions") || []),
       chunked<any>(uuids, 150, async (p) => must(await db.from("fu_admin_decisions").select("*").in("student_uuid", p).order("decided_at", { ascending: false }), "Decisions") || []),
-    ]);
-    const [holRows, remRows] = await Promise.all([
       db.from("holidays").select("date_from,date_to,classes").then((r: any) => (r?.error ? [] : r?.data) || []),
       chunked<any>(uuids, 150, async (p) => { const r = await db.from("fu_reminders").select("student_uuid,contact_id,stage,sent_by,sent_at").in("student_uuid", p); return r?.error ? [] : (r?.data || []); }),
     ]);
-    const holidays = holidayDates(holRows, classCode);
     const payIds = pays.filter((p: any) => !p.void).map((p: any) => p.id);
     const allocs = await chunked<any>(payIds, 150, async (p) => must(await db.from("fee_payment_allocations").select("payment_id,academic_year,fee_type_code,amount").in("payment_id", p), "Allocations") || []);
 
@@ -112,7 +108,22 @@ export function createFollowupService(db: any, opts: { today?: () => string; now
     const cBy = by(charges, "student_id"), pBy = by(pays, "student_id"), kBy = by(contacts, "student_uuid"),
       hBy = by(holds, "student_uuid"), oBy = by(overrides, "student_uuid"), rBy = by(restr, "student_uuid"), dBy = by(decisions, "student_uuid");
     const aByPay = by(allocs, "payment_id"), remBy = by(remRows, "student_uuid");
-
+    return { cBy, pBy, kBy, hBy, oBy, rBy, dBy, aByPay, remBy, holRows };
+  }
+  type Shared = { year: string; policy: Policy; rosters?: Record<string, any[]>; facts?: Awaited<ReturnType<typeof loadFacts>> };
+  /** Year, policy, every class roster and all their records, read together ONCE for the whole-school screens
+   *  (they used to be read again for each class). evaluateClass() then applies exactly the same rules per class. */
+  async function loadSchool(): Promise<Shared> {
+    const [year, policy] = await Promise.all([currentYear(), loadPolicy()]);
+    const lists = await Promise.all(STANDARD_CLASSES.map((c) => roster(c, year)));
+    const rosters: Record<string, any[]> = {}; STANDARD_CLASSES.forEach((c, i) => { rosters[c] = lists[i]; });
+    return { year, policy, rosters, facts: await loadFacts([...new Map(lists.flat().map((s: any) => [S(s.student_uuid), s])).values()]) };
+  }
+  async function evaluateClass(classCode: string, internal: boolean, shared?: Shared) {
+    const [year, policy] = shared ? [shared.year, shared.policy] : await Promise.all([currentYear(), loadPolicy()]), t = today();
+    const studs = shared?.rosters?.[classCode] || await roster(classCode, year);
+    const { cBy, pBy, kBy, hBy, oBy, rBy, dBy, aByPay, remBy, holRows } = shared?.facts || await loadFacts(studs);
+    const holidays = holidayDates(holRows, classCode);
     return studs.map((s: any) => {
       const sid = S(s.student_id), uid = S(s.student_uuid);
       const myPays = pBy[sid] || [];
@@ -285,19 +296,16 @@ export function createFollowupService(db: any, opts: { today?: () => string; now
       const inc = must(await db.from("class_incharge").select("user_name").eq("class_code", classCode).eq("active", true).maybeSingle(), "In-charge");
       return { classLabel: classLabel(classCode), incharge: inc?.user_name || null, summary: summarize(rows), students: rows };
     },
-    /** One call for the whole school. Year + policy are read once, classes are evaluated 4 at a time, and each class returns a
+    /** One call for the whole school. The records are read once (loadSchool), and each class returns a
      *  compact row per student (no names / phones / amounts) holding only the fields the browser's bucketOf() needs, so the
      *  Overview is tallied with exactly the same rules as Class detail and every class adds up to its total. */
     /** Payment reminders queue (Management only): students whose promised date has passed, still inside the grace period,
      *  with the WhatsApp reminder the administrator should send now. Read-only against the fee ledger. */
     async fuReminderQueue(_a, who) {
       requireAdmin(who);
-      const [year, policy] = await Promise.all([currentYear(), loadPolicy()]);
-      const shared = { year, policy }, out: any[] = [], lists: any[][] = new Array(STANDARD_CLASSES.length);
-      let next = 0;
-      const worker = async () => { while (next < STANDARD_CLASSES.length) { const i = next++; lists[i] = await evaluateClass(STANDARD_CLASSES[i], true, shared); } };
-      await Promise.all([worker(), worker(), worker(), worker()]);
-      const sentRows = must(await db.from("fu_reminders").select("student_uuid,contact_id,stage,sent_by,sent_at"), "Reminders") || [];
+      const [shared, sentRes] = await Promise.all([loadSchool(), db.from("fu_reminders").select("student_uuid,contact_id,stage,sent_by,sent_at")]);
+      const out: any[] = [], lists: any[][] = await Promise.all(STANDARD_CLASSES.map((c) => evaluateClass(c, true, shared)));
+      const sentRows = must(sentRes, "Reminders") || [];
       lists.forEach((rows, i) => { for (const r of rows) {
         const wf = r.workflow; if (!wf || !["PROMISE_GRACE", "NO_ANSWER_NOTICE"].includes(wf.code) || !wf.reminder || wf.reminder.stage < 1) continue;
         const rem = wf.reminder, sent = sentRows.find((x: any) => S(x.student_uuid) === S(r.studentUuid) && Number(x.contact_id) === Number(rem.contactId) && Number(x.stage) === rem.stage);
@@ -323,20 +331,13 @@ export function createFollowupService(db: any, opts: { today?: () => string; now
     },
     async fuAdminOverview(_a, who) {
       requireAdmin(who);
-      const [year, policy] = await Promise.all([currentYear(), loadPolicy()]);
-      const shared = { year, policy };
-      const done: any[] = new Array(STANDARD_CLASSES.length);
-      let next = 0;
-      const worker = async () => {
-        while (next < STANDARD_CLASSES.length) {
-          const i = next++, c = STANDARD_CLASSES[i];
-          const rows = await evaluateClass(c, false, shared);
-          done[i] = { code: c, label: classLabel(c), ...summarize(rows), rows: rows.map((r: any) => ({
-            requirement: r.requirement, action: r.action, reason: S(r.reason).slice(0, 40), referred: r.referred, holdUntil: r.holdUntil,
-            lastContactOn: r.lastContactOn, lastContactOutcome: r.lastContactOutcome, promisedOn: r.promisedOn, workflow: r.workflow })) };
-        }
-      };
-      const [asg] = await Promise.all([db.from("class_incharge").select("class_code,user_name").eq("active", true), Promise.all([worker(), worker(), worker(), worker()])]);
+      const [asg, shared] = await Promise.all([db.from("class_incharge").select("class_code,user_name").eq("active", true), loadSchool()]);
+      const done: any[] = await Promise.all(STANDARD_CLASSES.map(async (c) => {
+        const rows = await evaluateClass(c, false, shared);
+        return { code: c, label: classLabel(c), ...summarize(rows), rows: rows.map((r: any) => ({
+          requirement: r.requirement, action: r.action, reason: S(r.reason).slice(0, 40), referred: r.referred, holdUntil: r.holdUntil,
+          lastContactOn: r.lastContactOn, lastContactOutcome: r.lastContactOutcome, promisedOn: r.promisedOn, workflow: r.workflow })) };
+      }));
       const inc = must(asg, "In-charge") || [];
       return done.map((o) => ({ ...o, incharge: inc.find((x: any) => x.class_code === o.code)?.user_name || null }));
     },

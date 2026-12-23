@@ -96,6 +96,12 @@ export function teacherHandle(fn: string, a: any[]): any | undefined {
       '8': ['CT-1', 'CT-2', 'UT', 'HA'].map((component) => ({ className: '8', bucket: 'FA-1', subject: 'Science', component, label: 'FA-1 · Science · ' + component, locked: false })),
       '9': ['CT-1', 'CT-2', 'UT', 'HA'].map((component) => ({ className: '9', bucket: 'FA-1', subject: 'Maths', component, label: 'FA-1 · Maths · ' + component, locked: false })) } }
     case 'marksGetGrid': return { rows: String(a[0]) === '8' ? [{ id: 's1', scored: 17, absent: false }, { id: 's2', scored: '', absent: false }] : [{ id: 's1', scored: '', absent: false }, { id: 's2', scored: '', absent: false }] }
+    case 'getTeacherExamsHome': {
+      const marksOptions = teacherHandle('marksGetTeacherExamOptions', a), marksStatus: Record<string, boolean> = {}
+      for (const o of Object.values<any>(marksOptions.options).flat()) marksStatus[[o.className, o.subject, o.bucket, o.component].join('|')] = teacherHandle('marksGetGrid', [o.className]).rows.some((r: any) => r.absent || r.scored !== '')
+      return { assigned: teacherHandle('getTeacherAssignedExamsForSyllabus', a), upcoming: teacherHandle('getTeacherUpcomingExamsSummary', a), calendar: a[1] ? teacherHandle('getTeacherExamCalendarPayload', a) : null, locks: { buckets: [], rows: [] }, marksOptions, marksStatus }
+    }
+    case 'getTeacherSyllabusHome': { const pairs = teacherHandle('getTeacherClassSubjects', a); return { pairs, catalogs: pairs.map((p: any) => teacherHandle('getSyllabusAndPlansCatalog', [p.className, p.subject, a[0]])) } }
     case 'getTeacherClassSubjects': return [{ className: '8', subject: 'Science' }, { className: '9', subject: 'Maths' }, { className: '10', subject: 'Maths' }]
     case 'getSyllabusAndPlansCatalog': {
       const months = ['June', 'July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March', 'April', 'May']

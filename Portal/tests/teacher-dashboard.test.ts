@@ -73,13 +73,13 @@ describe('teacher logic', () => {
 describe('mounted teacher home', () => {
   let calls: string[], fail: Set<string>, mods: string[], gate: Promise<any> | null, now: Date
   const settle = () => new Promise((r) => setTimeout(r, 60))
-  const READ_ONLY = new Set(['getClassAttendanceSummary', 'getHolidaysForDate', 'fuWhoAmI', 'fuMyClass', 'getTeacherAssignedExamsForSyllabus', 'marksGetGrid', 'marksGetTeacherExamOptions', 'getTeacherClassSubjects', 'getSyllabusAndPlansCatalog'])
+  const READ_ONLY = new Set(['getClassAttendanceSummary', 'getHolidaysForDate', 'fuWhoAmI', 'fuMyClass', 'getTeacherExamsHome', 'getTeacherSyllabusHome'])
   const students = () => [{ name: 'Bala', studentUuid: 'u1', lastContactOn: '2026-12-01', workflow: { group: 'CALL', code: 'COMMITMENT_DUE', overdue: true } }, { name: 'Chitra', studentUuid: 'u2', workflow: { group: 'CALL', code: 'NO_ANSWER', dueToday: true } }, { name: 'Eli', studentUuid: 'u3', workflow: { group: 'ADMIN', code: 'REFERRED' } }]
   async function mount(inCharge = 'Nursery') {
     document.body.innerHTML = '<div id="host"></div>'; calls = []
     w.Portal = { esc: (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]),
       Session: { get: () => ({ name: 'MRS. Padmaja', role: 'Teacher', campus: 'Primary' }) }, getVisibleModules: () => mods.map((id) => ({ id })),
-      api: async (fn: string, a: any[]) => { calls.push(fn); if (fail.has(fn)) throw new Error('boom ' + fn); if (gate && fn === 'getTeacherAssignedExamsForSyllabus') await gate
+      api: async (fn: string, a: any[]) => { calls.push(fn); if (fail.has(fn)) throw new Error('boom ' + fn); if (gate && fn === 'getTeacherExamsHome') await gate
         if (fn === 'fuWhoAmI') return inCharge ? { classCode: inCharge } : { classCode: null }
         if (fn === 'fuMyClass') return { classLabel: 'Nursery', students: students() }
         return teacherHandle(fn, a) ?? homeHandle(fn, a) } }
@@ -96,6 +96,7 @@ describe('mounted teacher home', () => {
     expect(body('att')).toContain('Nursery'); expect(body('fee')).toMatch(/Need a call\s*2|2\s*Need a call/); expect(body('fee')).toContain('Bala'); expect(body('fee')).toContain('Overdue')
     expect(body('exam')).toContain('Marks to enter'); expect(body('exam')).toContain('syllabus not added'); expect(body('syl')).toMatch(/3 overdue\s*since Sep/)
     expect(calls.every((c) => READ_ONLY.has(c))).toBe(true)
+    expect(calls.filter((c) => /Exam|marks|Syllabus|Subjects/i.test(c)).sort()).toEqual(['getTeacherExamsHome', 'getTeacherSyllabusHome']) // one call per card, never one per class/subject
     expect(document.querySelector('#tdStrip')!.textContent).toMatch(/Fee calls.*2/)
   })
   it('each card has its own loading placeholder until its data arrives', async () => {
@@ -105,7 +106,7 @@ describe('mounted teacher home', () => {
     release(); await settle(); expect(body('exam')).toContain('Upcoming')
   })
   it('one failing source shows a retry on its own card only', async () => {
-    fail.add('getTeacherClassSubjects'); await mount()
+    fail.add('getTeacherSyllabusHome'); await mount()
     expect(document.querySelector('#td-syl-b [data-retry]')).toBeTruthy(); expect(body('syl')).not.toContain('boom'); expect(body('exam')).toContain('Upcoming')
     expect(document.querySelector('#tdStrip')!.textContent).not.toContain('all caught up')
   })

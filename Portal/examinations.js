@@ -1647,6 +1647,12 @@
         renderSmartLockModalMatrix();
       }).catch(function (e) {
         toast("Error: " + (e.message || e), "err");
+        /* some classes may have been saved: show what the server really holds */
+        return P.api("locksGetMatrix", [], { overlay: false }).then(function (m) {
+          st.lockMatrix = m;
+          renderLockBanner(st.lastScheduleRows || [], $("exSchExam").value, $("exSchClass").value);
+          renderSmartLockModalMatrix();
+        }).catch(function () {});
       }).finally(function () {
         if (triggerBtn) {
           triggerBtn.disabled = false;
@@ -2163,8 +2169,13 @@
       Array.prototype.forEach.call($("exLocksBody").querySelectorAll(".lockcell"), function (b) {
         b.addEventListener("click", function () {
           var cls = b.getAttribute("data-class"), bucket = b.getAttribute("data-bucket"), willLock = b.getAttribute("data-locked") !== "1";
-          b.disabled = true;
-          P.api("locksSetBucket", [cls, bucket, willLock, me]).then(function () { toast((willLock ? "Locked " : "Unlocked ") + cls + " · " + bucket, "ok"); loadLocks(); }).catch(function (e) { toast("Error: " + (e.message || e), "err"); b.disabled = false; });
+          var paint = function (locked) {
+            b.classList.toggle("danger", locked); b.setAttribute("data-locked", locked ? "1" : "0");
+            b.innerHTML = '<i class="material-icons">' + (locked ? "lock" : "lock_open") + "</i> " + (locked ? "Locked" : "Open");
+          };
+          b.disabled = true; paint(willLock); /* shown at once; put back if the server refuses */
+          P.api("locksSetBucket", [cls, bucket, willLock, me], { overlay: false }).then(function () { toast((willLock ? "Locked " : "Unlocked ") + cls + " · " + bucket, "ok"); })
+            .catch(function (e) { paint(!willLock); toast("Error: " + (e.message || e), "err"); }).finally(function () { b.disabled = false; });
         });
       });
     }
@@ -3613,10 +3624,8 @@
 
     $("view").innerHTML = shell();
     bindTabs();
-    loadUpcoming();
     initCalendar();
-    loadPending();
-    loadMarksPending();
+    loadHome();
 
     function shell() {
       return '<div class="card wide-card">' +
@@ -3650,14 +3659,33 @@
       $("exPaneMarks").style.display = (t === "marks") ? "block" : "none";
       Array.prototype.forEach.call($("exTabs").querySelectorAll("button"), function (b) { b.classList.toggle("active", b.getAttribute("data-t") === t); });
       if (t === "marks" && !st.marksMounted) { st.marksMounted = true; $("exPaneMarks").innerHTML = ""; st.marksApi = mountTeacherMarks("exPaneMarks", me); }
-      if (t === "schedule" && st.marksMounted) loadMarksPending();
+      if (t === "schedule" && st.marksMounted) loadHome();
     }
 
     /* ---------------- upcoming chips ---------------- */
-    function loadUpcoming() {
-      /* the summary API always reports allCompleted=false, so the syllabus status comes from the exam schedule itself */
-    Promise.all([P.api("getTeacherUpcomingExamsSummary", [me], { overlay: false }), P.api("getTeacherAssignedExamsForSyllabus", [me], { overlay: false }).catch(function () { return null; })]).then(function (res) {
-      var list = res[0], sched = res[1], has = {};
+    /* ---------------- everything this page shows on opening, in one call ----------------
+       st.homeSeq: a slower, older answer never replaces a newer one. */
+    function loadHome() {
+      var seq = st.homeSeq = (st.homeSeq || 0) + 1, m = $("exCalMonth").value;
+      st.marksPending = undefined; renderAttention();
+      return P.api("getTeacherExamsHome", [me, m], { overlay: false }).then(function (h) {
+        if (seq !== st.homeSeq) return;
+        st.lockMatrix = h.locks;
+        renderUpcoming(h.upcoming, h.assigned);
+        if (h.calendar && $("exCalMonth").value === m) { st.events = h.calendar.events || {}; renderCal(+m.split("-")[0], +m.split("-")[1]); }
+        var TL = window.TeacherLogic;
+        st.marksPending = TL && h.marksStatus ? TL.marksPendingFromStatus(TL.marksTargets(h.marksOptions), h.marksStatus) : null;
+        renderPending(h.assigned);
+      }).catch(function (e) {
+        if (seq !== st.homeSeq) return;
+        st.marksPending = null;
+        if (st.synPending === undefined) $("exPendingBanner").style.display = "none"; else renderAttention();
+        if ($("exCalMonth").value === m) calendarError(e);
+      });
+    }
+    function renderUpcoming(list, sched) {
+      /* allCompleted is always false in this list, so the syllabus status comes from the exam schedule itself */
+      var has = {};
       (sched || []).forEach(function (x) { has[x.grade + "|" + x.subject + "|" + String(x.date || "").slice(0, 10)] = x.hasSyllabus === true; });
         list = list || []; var box = $("exUpcoming");
         if (!list.length) { box.innerHTML = ""; return; }
@@ -3669,17 +3697,21 @@
         }).join("");
         box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--text-muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;"><i class="material-icons" style="font-size:14px;color:var(--accent);">event_upcoming</i> Upcoming Exams</div><div class="ex-chiprow">' + chips + "</div>";
         Array.prototype.forEach.call(box.querySelectorAll(".ex-upchip[data-day]"), function (c) { c.addEventListener("click", function () { openDay(c.getAttribute("data-day")); }); });
-      }).catch(function () {});
     }
 
     /* ---------------- calendar ---------------- */
-    function initCalendar() { $("exCalMonth").value = P.thisMonth(); $("exCalMonth").addEventListener("change", loadCalendar); loadCalendar(); }
+    function initCalendar() { $("exCalMonth").value = P.thisMonth(); $("exCalMonth").addEventListener("change", loadCalendar); calendarLoading(); }
+    function calendarLoading() {
+      var p = $("exCalMonth").value.split("-");
+      $("exCalLabel").textContent = new Date(+p[0], +p[1] - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
+      $("exCalGrid").innerHTML = '<div class="ex-loading" style="grid-column:span 7;"><i class="material-icons">sync</i></div>';
+    }
+    function calendarError(e) { $("exCalGrid").innerHTML = '<div class="ex-empty" style="grid-column:span 7;"><i class="material-icons">error_outline</i>' + esc(e.message || e) + "</div>"; }
     function loadCalendar() {
       var m = $("exCalMonth").value; if (!m) return;
-      var p = m.split("-"), yy = +p[0], mm = +p[1];
-      $("exCalLabel").textContent = new Date(yy, mm - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
-      $("exCalGrid").innerHTML = '<div class="ex-loading" style="grid-column:span 7;"><i class="material-icons">sync</i></div>';
-      P.api("getTeacherExamCalendarPayload", [me, m], { overlay: false }).then(function (pl) { st.events = (pl && pl.events) || {}; renderCal(yy, mm); }).catch(function (e) { $("exCalGrid").innerHTML = '<div class="ex-empty" style="grid-column:span 7;"><i class="material-icons">error_outline</i>' + esc(e.message || e) + "</div>"; });
+      var p = m.split("-"), yy = +p[0], mm = +p[1], current = function () { return $("exCalMonth").value === m; };
+      calendarLoading();
+      P.api("getTeacherExamCalendarPayload", [me, m], { overlay: false }).then(function (pl) { if (!current()) return; st.events = (pl && pl.events) || {}; renderCal(yy, mm); }).catch(function (e) { if (current()) calendarError(e); });
     }
     function renderCal(yy, mm) {
       var pad = new Date(yy, mm - 1, 1).getDay(), dim = new Date(yy, mm, 0).getDate(), today = P.todayIso(), html = "";
@@ -3785,25 +3817,19 @@
       });
       return row && row.locks && !!row.locks[bucket];
     }
-    function loadPending() {
-      P.api("locksGetMatrix", [], { overlay: false }).then(function (m) {
-        st.lockMatrix = m;
-      }).catch(function () {}).finally(function () {
-        P.api("getTeacherAssignedExamsForSyllabus", [me], { overlay: false }).then(function (list) {
-          list = list || [];
-          st.assignedList = list;
-          var todayIso = P.todayIso ? P.todayIso() : new Date().toISOString().slice(0, 10);
-          /* only exams still to come can be acted on; a past exam without syllabus is not an open task */
-          st.synPending = list.filter(function (e) { return !e.hasSyllabus && (!e.date || String(e.date).slice(0, 10) >= todayIso); })
-            .sort(function (x, y) { return String(x.date || "9999").localeCompare(String(y.date || "9999")); });
-          var withSyl = list.filter(function (e) { return e.hasSyllabus; });
-          renderAttention();
-          var host = $("exPending");
-          if (!list.length) { host.innerHTML = '<div class="ex-sechead"><i class="material-icons">assignment</i> Your assigned exams</div><div class="ex-empty"><i class="material-icons">event_busy</i>No exams assigned to your classes yet.</div>'; return; }
-          host.innerHTML = withSyl.length ? '<details class="ex-done"><summary><i class="material-icons">check_circle</i> Syllabus set \u00B7 ' + withSyl.length + '</summary>' + withSyl.map(function (e) {
-            return '<div class="ex-donerow"><b>' + esc(e.examName) + '</b><span>' + esc(e.gradeLabel || e.grade) + ' \u00B7 ' + esc(e.subject) + '</span><em>' + esc(e.date ? shortDate(e.date) : "No date") + '</em></div>'; }).join("") + '</details>' : "";
-        }).catch(function () {});
-      });
+    function renderPending(list) {
+      list = list || [];
+      st.assignedList = list;
+      var todayIso = P.todayIso ? P.todayIso() : new Date().toISOString().slice(0, 10);
+      /* only exams still to come can be acted on; a past exam without syllabus is not an open task */
+      st.synPending = list.filter(function (e) { return !e.hasSyllabus && (!e.date || String(e.date).slice(0, 10) >= todayIso); })
+        .sort(function (x, y) { return String(x.date || "9999").localeCompare(String(y.date || "9999")); });
+      var withSyl = list.filter(function (e) { return e.hasSyllabus; });
+      renderAttention();
+      var host = $("exPending");
+      if (!list.length) { host.innerHTML = '<div class="ex-sechead"><i class="material-icons">assignment</i> Your assigned exams</div><div class="ex-empty"><i class="material-icons">event_busy</i>No exams assigned to your classes yet.</div>'; return; }
+      host.innerHTML = withSyl.length ? '<details class="ex-done"><summary><i class="material-icons">check_circle</i> Syllabus set \u00B7 ' + withSyl.length + '</summary>' + withSyl.map(function (e) {
+        return '<div class="ex-donerow"><b>' + esc(e.examName) + '</b><span>' + esc(e.gradeLabel || e.grade) + ' \u00B7 ' + esc(e.subject) + '</span><em>' + esc(e.date ? shortDate(e.date) : "No date") + '</em></div>'; }).join("") + '</details>' : "";
     }
     function shortDate(iso) { var d = new Date(String(iso).slice(0, 10) + "T00:00:00"); return isNaN(d) ? String(iso) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); }
     function openSyllabusFor(rowId) {
@@ -3833,21 +3859,6 @@
       if (!m) return;
       switchTab("marks");
       if (st.marksApi && st.marksApi.jump) st.marksApi.jump(m.className, m.bucket, m.subject, m.components && m.components[0]);
-    }
-    /* marks still to enter: every past assessment whose marks grid is really empty (see TeacherLogic) */
-    function loadMarksPending() {
-      st.marksPending = undefined; renderAttention();
-      var TL = window.TeacherLogic;
-      if (!TL) { st.marksPending = null; renderAttention(); return; }
-      P.api("marksGetTeacherExamOptions", [me], { overlay: false }).then(function (opts) {
-        var targets = TL.marksTargets(opts), budget = 40;
-        return Promise.all(targets.map(function (t) {
-          return Promise.all((t.components.length ? t.components : ["DIRECT"]).map(function (c) {
-            if (budget-- <= 0) return null;
-            return P.api("marksGetGrid", [t.className, t.subject, t.bucket, c], { overlay: false }).catch(function () { return null; });
-          }));
-        })).then(function (grids) { st.marksPending = TL.marksPending(targets, grids); });
-      }).catch(function () { st.marksPending = null; }).then(renderAttention);
     }
     function teacherCard(e, needsSyl) {
       var cls = needsSyl ? "psyl" : (e.isCompleted ? "completed" : "sched");
@@ -3926,7 +3937,7 @@
       var btn = $("exPickApply");
       if (btn) { btn.disabled = true; btn.innerHTML = '<i class="material-icons" style="color:#fff;">sync</i> Saving…'; }
       P.api("teacherAddExamSyllabus", [st.pickRow, picked, me]).then(function (res) {
-        if (res && res.success) { P.closeModal("exPickModal"); toast("Syllabus added successfully.", "ok"); loadPending(); loadCalendar(); }
+        if (res && res.success) { P.closeModal("exPickModal"); toast("Syllabus added successfully.", "ok"); loadHome(); }
         else toast("Save failed: " + ((res && res.error) || "unknown"), "err");
       }).catch(function (e) { toast("Error: " + (e.message || e), "err"); }).finally(function () {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="material-icons" style="color:#fff;">done</i> Save Syllabus'; }

@@ -88,19 +88,12 @@
 
   /* ---------------- exams & marks ---------------- */
   function dayWord(d) { return d <= 0 ? "Today" : d === 1 ? "Tomorrow" : d + " days"; }
-  var MAX_GRIDS = 40;
+  /* one call: the exam schedule, the marks list and which mark sheets are still empty */
   function exams() {
-    var me = STATE.me, bad = 0, today = H.istNow().date;
-    var safe = function (p) { return p.catch(function () { bad++; return null; }); };
-    return Promise.all([safe(api("getTeacherAssignedExamsForSyllabus", [me])), safe(api("marksGetTeacherExamOptions", [me]))]).then(function (r) {
-      if (bad === 2) throw new Error("Exams unavailable");
-      var targets = TL.marksTargets(r[1]), budget = MAX_GRIDS;
-      /* check each assessment's real marks grid, so exams whose marks are already entered are not listed */
-      var checks = targets.map(function (t) {
-        var comps = t.components.length ? t.components : ["DIRECT"];
-        return Promise.all(comps.map(function (c) { if (budget-- <= 0) return null; return api("marksGetGrid", [t.className, t.subject, t.bucket, c]).catch(function () { return null; }); }));
-      });
-      return Promise.all(checks).then(function (grids) { return { assigned: r[0], marks: TL.marksPending(targets, grids), marksKnown: r[1] != null }; });
+    var me = STATE.me, today = H.istNow().date;
+    return api("getTeacherExamsHome", [me, ""]).then(function (r) {
+      if (!r || !r.marksStatus) throw new Error("Exams unavailable"); /* never say "nothing pending" when marks could not be checked */
+      return { assigned: r.assigned, marks: TL.marksPendingFromStatus(TL.marksTargets(r.marksOptions), r.marksStatus) };
     }).then(function (x) {
       var v = TL.examsView(x.assigned || [], x.marks, today), html = "";
       if (v.marks.length) html += "<div class='td-sub'>Marks to enter</div><div class='td-chips'>" + v.marks.slice(0, 6).map(function (m) { return "<span class='td-c bad'>" + esc(H.shortClass(m.className)) + "<small>" + esc(m.subject) + " \u00B7 " + esc(m.bucket) + "</small></span>"; }).join("") + (v.marks.length > 6 ? "<span class='td-c mute'>+" + (v.marks.length - 6) + "</span>" : "") + "</div>";
@@ -113,16 +106,14 @@
 
   /* ---------------- syllabus ---------------- */
   function syllabus() {
-    return api("getTeacherClassSubjects", [STATE.me]).then(function (pairs) {
-      pairs = (pairs || []).slice(0, 14);
+    return api("getTeacherSyllabusHome", [STATE.me]).then(function (r) {
+      var pairs = (r && r.pairs) || [], cats = (r && r.catalogs) || [];
       if (!pairs.length) { drop("syl"); return; }
-      return Promise.all(pairs.map(function (p) { return api("getSyllabusAndPlansCatalog", [p.className, p.subject, STATE.me]).catch(function () { return null; }); })).then(function (cats) {
-        var v = TL.syllabusView(pairs, cats, STATE.now.date);
-        if (!v.checked) throw new Error("Syllabus unavailable");
-        body("syl", v.rows.length ? "<ul class='td-list'>" + v.rows.slice(0, 4).map(function (x) { return "<li><span>" + esc(H.shortClass(x.classCode)) + " \u00B7 " + esc(x.subject) + "<small>" + x.doneDue + " of " + x.due + " due lessons done</small></span><em class='bad'>" + x.overdue + " overdue<small>since " + esc(x.since) + "</small></em></li>"; }).join("") + (v.rows.length > 4 ? "<li class='more'>+" + (v.rows.length - 4) + " more</li>" : "") + "</ul><a class='td-btn' href='syllabus.html'>Open syllabus</a>"
-          : "<div class='td-ok'><i class='material-icons'>check_circle</i>On track" + (v.checked < v.asked ? " <small>(" + v.checked + " of " + v.asked + " checked)</small>" : "") + "</div>");
-        pill("syl", v.overdue, "overdue"); done("syl", v.overdue);
-      });
+      var v = TL.syllabusView(pairs, cats, STATE.now.date);
+      if (!v.checked) throw new Error("Syllabus unavailable");
+      body("syl", v.rows.length ? "<ul class='td-list'>" + v.rows.slice(0, 4).map(function (x) { return "<li><span>" + esc(H.shortClass(x.classCode)) + " \u00B7 " + esc(x.subject) + "<small>" + x.doneDue + " of " + x.due + " due lessons done</small></span><em class='bad'>" + x.overdue + " overdue<small>since " + esc(x.since) + "</small></em></li>"; }).join("") + (v.rows.length > 4 ? "<li class='more'>+" + (v.rows.length - 4) + " more</li>" : "") + "</ul><a class='td-btn' href='syllabus.html'>Open syllabus</a>"
+        : "<div class='td-ok'><i class='material-icons'>check_circle</i>On track" + (v.checked < v.asked ? " <small>(" + v.checked + " of " + v.asked + " checked)</small>" : "") + "</div>");
+      pill("syl", v.overdue, "overdue"); done("syl", v.overdue);
     });
   }
   var LOADERS = { att: attendance, fee: fees, exam: exams, syl: syllabus };

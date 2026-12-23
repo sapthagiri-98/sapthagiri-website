@@ -158,7 +158,7 @@ window.PORTAL_CONFIG = {
     "https://denmdonkbmcmqfxlunpy.functions.supabase.co/syllabus-api",
 
   SUPABASE_SYL_FNS: [
-    "getTeacherClassSubjects",
+    "getTeacherSyllabusHome", "getTeacherClassSubjects",
     "getSyllabusAndPlansCatalog",
     "saveSpokenChecklist",
     "getSpokenLessonIndex",
@@ -212,7 +212,7 @@ window.PORTAL_CONFIG = {
     "runHolisticAutoAttendance",
     "saveHolisticResponsibilityMatrix",
     "saveHolisticHealthData",
-    "getTeacherUpcomingExamsSummary",
+    "getTeacherExamsHome", "getTeacherUpcomingExamsSummary",
     "getTeacherExamCalendarPayload",
     "getTeacherAssignedExamsForSyllabus",
     "teacherAddExamSyllabus",

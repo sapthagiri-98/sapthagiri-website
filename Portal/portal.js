@@ -126,11 +126,31 @@
       return json.data;
     });
   }
+  /* Lists that rarely change (class names, exam names, subjects of a class) are kept for 5 minutes in this browser tab, per
+     signed-in user, and dropped as soon as anything is saved from here. Never used for marks, fees, attendance or locks. */
+  var REF_TTL = 5 * 60 * 1000, REF_KEY = "pv2_ref";
+  var REF_FNS = ["progressGetClasses", "marksGetAcademicClasses", "marksGetHighSchoolClasses", "examGetScheduleFilters", "getExamNamePresets", "getAdminSubjectsForGrade"];
+  var REF_CHANGES = /save|create|update|delete|add|import|set|bulk|publish|sync/i;
+  function refAll() { try { return JSON.parse(sessionStorage.getItem(REF_KEY)) || {}; } catch (e) { return {}; } }
+  function refClear() { try { sessionStorage.removeItem(REF_KEY); } catch (e) {} }
+  function cachedRpc(fn, args) {
+    if (REF_FNS.indexOf(fn) < 0) {
+      if (!REF_CHANGES.test(fn)) return rpc(fn, args);
+      refClear(); return rpc(fn, args).finally(refClear);
+    }
+    var key = ((Session.get() || {}).token || "") + "|" + fn + "|" + JSON.stringify(args || []), hit = refAll()[key];
+    if (hit && hit.exp > Date.now()) return Promise.resolve(hit.v);
+    return rpc(fn, args).then(function (v) {
+      var usable = Array.isArray(v) ? v.length > 0 : !!v && Object.keys(v).every(function (k) { return !Array.isArray(v[k]) || v[k].length > 0; });
+      if (usable) { try { var all = refAll(); all[key] = { v: v, exp: Date.now() + REF_TTL }; sessionStorage.setItem(REF_KEY, JSON.stringify(all)); } catch (e) {} }
+      return v;
+    });
+  }
   function api(fn, args, opts) {
     opts = opts || {};
     var ov = opts.overlay !== false, t0 = performance.now();
     if (ov) overlay(true, opts.text || "Working…");
-    return rpc(fn, args).finally(function () {
+    return cachedRpc(fn, args).finally(function () {
       if (ov) overlay(false);
       if (opts.perf) perf.record(opts.perf, Math.round(performance.now() - t0), opts.mode || "cold");
     });
@@ -140,7 +160,7 @@
   var Session = {
     get: function () { try { return JSON.parse(sessionStorage.getItem("pv2_session")); } catch (e) { return null; } },
     set: function (s) { sessionStorage.setItem("pv2_session", JSON.stringify(s)); },
-    clear: function () { sessionStorage.removeItem("pv2_session"); },
+    clear: function () { sessionStorage.removeItem("pv2_session"); refClear(); },
     require: function () { var s = this.get(); if (!s) { location.replace("login.html"); return null; } return s; },
     logout: function () { this.clear(); location.href = "login.html"; }
   };
@@ -153,7 +173,7 @@
   };
 
   /* ---------------- site chrome ---------------- */
-  function _logo() { return '<img src="header-logo.png" alt="' + esc(S.name) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';"><span class="fallback" style="display:none;"><i class="material-icons">school</i>' + esc(S.name) + '</span>'; }
+  function _logo() { return '<img src="header-logo-web.webp" alt="' + esc(S.name) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';"><span class="fallback" style="display:none;"><i class="material-icons">school</i>' + esc(S.name) + '</span>'; }
   /* Google/Microsoft-style avatar initials: "Srinivas Vallakati" -> "SV",
      "Thirupathi" -> "T". Uses first + last word initials (max 2 letters). */
   function _initials(name) {
@@ -199,7 +219,7 @@
   foot.id = "pv2-site-footer";
 
   foot.innerHTML =
-    '<footer class="site-footer"><div class="wrap"><div class="f-brand"><img class="f-logo" src="header-logo.png" alt="' + esc(S.name) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline-flex\';"><span class="f-fallback" style="display:none;align-items:center;gap:8px;"><i class="material-icons" style="color:#fff;">school</i>' + esc(S.name) + '</span></div><nav class="f-links"><a href="' + CONFIG.WEBSITE_URL + '">Home</a><a href="' + WA + '" target="_blank" rel="noopener">WhatsApp</a><a href="tel:' + S.phone + '">' + S.phone + '</a></nav><div class="f-copy">© <span>' + new Date().getFullYear() + '</span> ' + esc(S.name) + ', ' + esc(S.city) + '. Digital Portal.</div></div></footer>' +
+    '<footer class="site-footer"><div class="wrap"><div class="f-brand"><img class="f-logo" loading="lazy" decoding="async" src="header-logo-web.webp" alt="' + esc(S.name) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline-flex\';"><span class="f-fallback" style="display:none;align-items:center;gap:8px;"><i class="material-icons" style="color:#fff;">school</i>' + esc(S.name) + '</span></div><nav class="f-links"><a href="' + CONFIG.WEBSITE_URL + '">Home</a><a href="' + WA + '" target="_blank" rel="noopener">WhatsApp</a><a href="tel:' + S.phone + '">' + S.phone + '</a></nav><div class="f-copy">© <span>' + new Date().getFullYear() + '</span> ' + esc(S.name) + ', ' + esc(S.city) + '. Digital Portal.</div></div></footer>' +
     '<a class="fab-wa" href="' + WA + '" target="_blank" rel="noopener" title="Chat on WhatsApp">💬</a>';
 
   document.body.appendChild(foot);

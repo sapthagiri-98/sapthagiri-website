@@ -35,6 +35,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-session-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Max-Age": "7200", // the browser may reuse its permission check for 2 hours instead of asking before every call
   "Content-Type": "application/json",
 };
 const okJson = (data: unknown) => new Response(JSON.stringify({ ok: true, data }), { headers: CORS });
@@ -388,15 +389,13 @@ async function getLockState(cls: string, bucket: string) {
 }
 async function hsClasses() {
   const set = new Set<string>();
-  for (const t of ["exam_marks", "exam_plan", "hw_timetable", "holistic_parameters"]) {
-    const { data } = await db.from(t).select("class");
-    for (const r of data || []) { const c = clsCanon(r.class); if (isHS(c)) set.add(c); }
-  }
+  const lists = await Promise.all(["exam_marks", "exam_plan", "hw_timetable", "holistic_parameters"].map((t) => db.from(t).select("class")));
+  for (const { data } of lists) for (const r of data || []) { const c = clsCanon(r.class); if (isHS(c)) set.add(c); }
   return [...set].sort((a, b) => gw(a) - gw(b));
 }
 async function marksGetAcademicClasses() {
-  const set = new Set<string>(await hsClasses());
-  const { data, error } = await db.from("exam_plan").select("class");
+  const [hs, { data, error }] = await Promise.all([hsClasses(), db.from("exam_plan").select("class")]);
+  const set = new Set<string>(hs);
   if (error) throw new Error(`Unable to load examination classes: ${error.message}`);
   for (const row of data || []) {
     const c = clsCanon(row.class);
@@ -407,8 +406,7 @@ async function marksGetAcademicClasses() {
 async function locksGetMatrix() {
   // Use the same authoritative class list as marks entry so the lock matrix
   // covers Nursery–Grade 5 as well as Grades 6–10.
-  const classes = await marksGetAcademicClasses();
-  const { data, error } = await db.from("exam_locks").select("*");
+  const [classes, { data, error }] = await Promise.all([marksGetAcademicClasses(), db.from("exam_locks").select("*")]);
   if (error) throw new Error(`Unable to load examination locks: ${error.message}`);
   const map: Record<string, boolean> = {};
   for (const r of data || []) map[clsCanon(r.class) + "|" + r.bucket] = !!r.locked;
@@ -827,73 +825,63 @@ async function marksSaveBulk(payload: any) {
 /* ---------------------------------------------------------------------------
    TEACHER — academic marks entry
    ------------------------------------------------------------------------ */
-async function teacherSubjects(user: string) {
+/* ---------------------------------------------------------------------------
+   TEACHER CONTEXT — who the teacher is in the timetable, resolved once per
+   request and shared by every section (marks options, schedule, syllabus).
+   ------------------------------------------------------------------------ */
+interface TeacherCtx { subjects: { class: string; subject: string }[]; primary: Set<string> }
+
+async function teacherNames(user: string): Promise<string[]> {
   const rawName = S(user);
   if (!rawName) return [];
-
   const clean = rawName
     .replace(/^(?:MR\.|MRS\.|MS\.|DR\.|SIR|MADAM)\s+/i, "")
     .replace(/\s+(?:SIR|MADAM)$/i, "")
     .trim();
-
-  const nameVariants = new Set<string>([clean, rawName]);
+  const names = new Set<string>([clean, rawName]);
   const lower = clean.toLowerCase();
 
   // Known phonetic and ERP spelling variants
-  if (lower === "sathish" || lower === "satish") {
-    nameVariants.add("Sathish");
-    nameVariants.add("Satish");
-  }
+  if (lower === "sathish" || lower === "satish") { names.add("Sathish"); names.add("Satish"); }
   if (lower === "knr" || lower.includes("narsimha")) {
-    nameVariants.add("KNR");
-    nameVariants.add("Narsimha Reddy Kasireddy");
-    nameVariants.add("Narsimha Reddy");
+    names.add("KNR"); names.add("Narsimha Reddy Kasireddy"); names.add("Narsimha Reddy");
   }
-  if (lower === "santosh" || lower === "santhosh") {
-    nameVariants.add("Santosh");
-    nameVariants.add("Santhosh");
-  }
+  if (lower === "santosh" || lower === "santhosh") { names.add("Santosh"); names.add("Santhosh"); }
   if (lower.startsWith("srinivas")) {
-    nameVariants.add("Srinivas");
-    nameVariants.add("Srinivas Kodipunjula");
-    nameVariants.add("Srinivas Pulloori");
-    nameVariants.add("Srinivas Vallakati");
+    names.add("Srinivas"); names.add("Srinivas Kodipunjula");
+    names.add("Srinivas Pulloori"); names.add("Srinivas Vallakati");
   }
-  if (lower.startsWith("ramana")) {
-    nameVariants.add("Ramana Prasad");
-    nameVariants.add("Ramana");
-  }
+  if (lower.startsWith("ramana")) { names.add("Ramana Prasad"); names.add("Ramana"); }
 
-  // Also query teacher_aliases table if present
+  // Configured teacher aliases (a very small table, read once)
   try {
-    const { data: u } = await db.from("users").select("id, name").ilike("name", clean).maybeSingle();
-    if (u) {
-      nameVariants.add(S(u.name));
-      const { data: aliases } = await db.from("teacher_aliases").select("alias_name").eq("user_id", u.id);
-      for (const a of aliases || []) if (S(a.alias_name)) nameVariants.add(S(a.alias_name));
-    } else {
-      const { data: alias } = await db.from("teacher_aliases").select("user_id").ilike("alias_name", clean).maybeSingle();
-      if (alias?.user_id) {
-        const { data: u2 } = await db.from("users").select("name").eq("id", alias.user_id).maybeSingle();
-        if (u2) nameVariants.add(S(u2.name));
-        const { data: aliases2 } = await db.from("teacher_aliases").select("alias_name").eq("user_id", alias.user_id);
-        for (const a of aliases2 || []) if (S(a.alias_name)) nameVariants.add(S(a.alias_name));
+    const [{ data: u }, { data: aliasRows }] = await Promise.all([
+      db.from("users").select("id, name").ilike("name", clean).maybeSingle(),
+      db.from("teacher_aliases").select("user_id, alias_name"),
+    ]);
+    const aliases: any[] = aliasRows || [];
+    let userId: any = null;
+    if (u) { userId = u.id; names.add(S(u.name)); }
+    else {
+      const hit = aliases.filter((a) => S(a.alias_name).toLowerCase() === lower);
+      if (hit.length === 1 && hit[0].user_id) {
+        userId = hit[0].user_id;
+        const { data: u2 } = await db.from("users").select("name").eq("id", userId).maybeSingle();
+        if (u2) names.add(S(u2.name));
       }
     }
+    if (userId != null) for (const a of aliases) if (a.user_id === userId && S(a.alias_name)) names.add(S(a.alias_name));
   } catch (_) {}
+  return [...names].filter(Boolean);
+}
 
-  const variantsList = [...nameVariants].filter(Boolean);
-
+// Grades 6-10: class + subject pairs from the timetable.
+async function subjectsForNames(names: string[]) {
   let q = db.from("hw_timetable").select("class, subject").eq("is_activity", false);
-  if (variantsList.length === 1) {
-    q = q.ilike("teacher_name", `%${variantsList[0]}%`);
-  } else {
-    const orFilter = variantsList.map((v) => `teacher_name.ilike.%${v}%`).join(",");
-    q = q.or(orFilter);
-  }
-
+  if (names.length === 1) q = q.ilike("teacher_name", `%${names[0]}%`);
+  else q = q.or(names.map((v) => `teacher_name.ilike.%${v}%`).join(","));
   const { data } = await q;
-  const seen = new Set<string>(); const out: any[] = [];
+  const seen = new Set<string>(); const out: { class: string; subject: string }[] = [];
   for (const r of data || []) {
     const c = clsCanon(r.class), raw = S(r.subject);
     if (!isHS(c) || NON_EXAM_SUBJECTS.has(raw.toUpperCase())) continue;
@@ -902,137 +890,57 @@ async function teacherSubjects(user: string) {
   }
   return out;
 }
-async function marksGetPrimaryTeacherAssignments(user: string) {
-  const rawName = S(user);
-  if (!rawName) return [];
 
-  const clean = rawName
-    .replace(/^(?:MR\.|MRS\.|MS\.|DR\.|SIR|MADAM)\s+/i, "")
-    .replace(/\s+(?:SIR|MADAM)$/i, "")
-    .trim();
-  const variants = new Set<string>([clean, rawName]);
-  const lower = clean.toLowerCase();
-
-  // Match the same teacher-name variants already supported by the
-  // high-school marks-entry path. That path itself remains unchanged.
-  if (lower === "sathish" || lower === "satish") { variants.add("Sathish"); variants.add("Satish"); }
-  if (lower === "knr" || lower.includes("narsimha")) {
-    variants.add("KNR"); variants.add("Narsimha Reddy Kasireddy"); variants.add("Narsimha Reddy");
-  }
-  if (lower === "santosh" || lower === "santhosh") { variants.add("Santosh"); variants.add("Santhosh"); }
-  if (lower.startsWith("srinivas")) {
-    variants.add("Srinivas"); variants.add("Srinivas Kodipunjula");
-    variants.add("Srinivas Pulloori"); variants.add("Srinivas Vallakati");
-  }
-  if (lower.startsWith("ramana")) { variants.add("Ramana Prasad"); variants.add("Ramana"); }
-
-  try {
-    const { data: u } = await db.from("users").select("id, name").ilike("name", clean).maybeSingle();
-    if (u) {
-      variants.add(S(u.name));
-      const { data: aliases } = await db.from("teacher_aliases").select("alias_name").eq("user_id", u.id);
-      for (const a of aliases || []) if (S(a.alias_name)) variants.add(S(a.alias_name));
-    } else {
-      const { data: alias } = await db.from("teacher_aliases").select("user_id").ilike("alias_name", clean).maybeSingle();
-      if (alias?.user_id) {
-        const { data: u2 } = await db.from("users").select("name").eq("id", alias.user_id).maybeSingle();
-        if (u2) variants.add(S(u2.name));
-        const { data: aliases2 } = await db.from("teacher_aliases").select("alias_name").eq("user_id", alias.user_id);
-        for (const a of aliases2 || []) if (S(a.alias_name)) variants.add(S(a.alias_name));
-      }
-    }
-  } catch (_) {}
-
-  const nameList = [...variants].filter(Boolean);
-  // Use exact, case-insensitive teacher-name matching. Substring matching
-  // would incorrectly treat names such as "Padma" and "Padmaja" as the
-  // same teacher and could expose another teacher's primary marks-entry rows.
-  const exactNameFilters = nameList.map((name) => {
-    const quoted = `"${name.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
-    return `teacher_name.ilike.${quoted}`;
-  });
-  const query = db.from("hw_timetable")
+// Nursery-Grade 5: exact, case-insensitive teacher-name matching. Substring
+// matching would treat names such as "Padma" and "Padmaja" as the same teacher
+// and could expose another teacher's primary rows.
+async function primaryForNames(names: string[]) {
+  const filters = names.map((name) => `teacher_name.ilike."${name.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`);
+  const { data, error } = await db.from("hw_timetable")
     .select("class, subject, is_activity, teacher_name")
     .not("teacher_name", "is", null)
-    .or(exactNameFilters.join(","));
-
-  const { data: timetable, error } = await query;
-  if (error) throw new Error(`Unable to load primary teacher timetable assignments: ${error.message}`);
-
+    .or(filters.join(","));
+  if (error) throw new Error(`Unable to load teacher timetable assignments: ${error.message}`);
   const assigned = new Set<string>();
-  for (const row of timetable || []) {
+  for (const row of data || []) {
     const c = clsCanon(row.class);
     if (!isPrimaryClass(c)) continue;
     const raw = S(row.subject);
     let subject = "";
-    if (["NURSERY", "LKG", "UKG"].includes(c) && raw.toUpperCase() === "ART ZONE" && row.is_activity === true) {
-      // Colouring is the visible examination subject; Art Zone is its
-      // timetable teacher source. Do not expose Art Zone as a marks subject.
-      subject = "Colouring";
-    } else if (row.is_activity === false) {
-      subject = normSubject(raw);
-    }
+    // Colouring is the visible examination subject; Art Zone is its timetable
+    // teacher source. Do not expose Art Zone as a marks subject.
+    if (["NURSERY", "LKG", "UKG"].includes(c) && raw.toUpperCase() === "ART ZONE" && row.is_activity === true) subject = "Colouring";
+    else if (row.is_activity === false) subject = normSubject(raw);
     if (subject) assigned.add(c + "|" + subject);
   }
-
-  if (!assigned.size) return [];
-  const { data: plans, error: planError } = await db.from("exam_plan")
-    .select("class, exam_name, subject, exam_date, max_marks")
-    .in("class", [...new Set([...assigned].map((x) => x.split("|")[0]))]);
-  if (planError) throw new Error(`Unable to load primary exam schedule for teacher: ${planError.message}`);
-
-  const planClasses = [...new Set((plans || []).map((row: any) => clsCanon(row.class)).filter(Boolean))];
-  const lockMap: Record<string, boolean> = {};
-  if (planClasses.length) {
-    const { data: lockRows, error: lockError } = await db.from("exam_locks")
-      .select("class, bucket, locked")
-      .in("class", planClasses);
-    if (lockError) throw new Error(`Unable to load primary marks locks: ${lockError.message}`);
-    for (const row of lockRows || []) lockMap[clsCanon(row.class) + "|" + S(row.bucket)] = !!row.locked;
-  }
-
-  const out: any[] = [];
-  for (const row of plans || []) {
-    const c = clsCanon(row.class);
-    const subject = S(row.subject);
-    if (!isPrimaryClass(c) || !assigned.has(c + "|" + subject)) continue;
-    const bucket = bucketForExamName(row.exam_name);
-    if (!BUCKET_SEQ.includes(bucket)) continue;
-    // Match the existing teacher workflow: marks entry becomes available
-    // after the scheduled examination date has passed.
-    if (!row.exam_date || S(row.exam_date) >= today()) continue;
-    const max = Number(row.max_marks);
-    if (!Number.isFinite(max) || max <= 0) continue;
-    out.push({
-      label: `${row.exam_name} · ${subject} · Direct Marks (${max})`,
-      className: c,
-      subject,
-      bucket,
-      bucketLabel: S(row.exam_name),
-      examName: S(row.exam_name),
-      component: "DIRECT",
-      componentLabel: `Direct Marks (${max})`,
-      max,
-      isPrimary: true,
-      locked: !!lockMap[c + "|" + bucket],
-      gated: false,
-      gateMsg: "",
-    });
-  }
-  return out;
+  return assigned;
 }
 
-async function marksGetTeacherExamOptions(user: string) {
-  const cs = await teacherSubjects(user);
-  const classes: string[] = [];
-  const options: Record<string, any[]> = {};
+async function teacherCtx(user: string): Promise<TeacherCtx> {
+  const names = await teacherNames(user);
+  if (!names.length) return { subjects: [], primary: new Set() };
+  const [subjects, primary] = await Promise.all([subjectsForNames(names), primaryForNames(names)]);
+  return { subjects, primary };
+}
+const ctxWanted = (ctx: TeacherCtx) => new Set<string>([...ctx.subjects.map((x) => x.class + "|" + x.subject), ...ctx.primary]);
+const ctxClasses = (ctx: TeacherCtx) => [...new Set([...ctxWanted(ctx)].map((k) => k.split("|")[0]))];
 
-  const FA_COMPONENTS = ["CT-1", "CT-2", "UT", "HA"];
-  const SA_COMPONENTS = ["SA"];
+// Every exam_plan row of the teacher's classes (all subjects), in one read.
+async function plansForClasses(classes: string[]): Promise<any[]> {
+  if (!classes.length) return [];
+  const { data, error } = await db.from("exam_plan").select("*").in("class", [...new Set(classes.flatMap(classVariants))]);
+  if (error) throw new Error(`Unable to load teacher exam schedule: ${error.message}`);
+  return data || [];
+}
+async function allLocks(): Promise<any[]> {
+  const { data, error } = await db.from("exam_locks").select("class, bucket, locked");
+  if (error) throw new Error(`Unable to load examination locks: ${error.message}`);
+  return data || [];
+}
 
-  // Convert the human-facing exam name stored in exam_plan
-  // into the canonical bucket used by Marks Entry.
-  function canonicalBucket(name: any): string {
+// Convert the human-facing exam name stored in exam_plan into the canonical
+// bucket used by Marks Entry.
+function canonicalBucket(name: any): string {
   const raw = S(name).toUpperCase().replace(/\s+/g, " ").replace(/-/g, " ").trim();
 
   // Direct Formative / Summative Assessment mappings
@@ -1062,83 +970,157 @@ async function marksGetTeacherExamOptions(user: string) {
   return S(name);
 }
 
-  for (const { class: c, subject } of cs) {
+function primaryOptions(ctx: TeacherCtx, plans: any[], locks: any[]) {
+  const lockMap: Record<string, boolean> = {};
+  for (const row of locks) lockMap[clsCanon(row.class) + "|" + S(row.bucket)] = !!row.locked;
+  const out: any[] = [];
+  for (const row of plans) {
+    const c = clsCanon(row.class);
+    const subject = S(row.subject);
+    if (!isPrimaryClass(c) || !ctx.primary.has(c + "|" + subject)) continue;
+    const bucket = bucketForExamName(row.exam_name);
+    if (!BUCKET_SEQ.includes(bucket)) continue;
+    // Match the existing teacher workflow: marks entry becomes available
+    // after the scheduled examination date has passed.
+    if (!row.exam_date || S(row.exam_date) >= today()) continue;
+    const max = Number(row.max_marks);
+    if (!Number.isFinite(max) || max <= 0) continue;
+    out.push({
+      label: `${row.exam_name} · ${subject} · Direct Marks (${max})`,
+      className: c,
+      subject,
+      bucket,
+      bucketLabel: S(row.exam_name),
+      examName: S(row.exam_name),
+      component: "DIRECT",
+      componentLabel: `Direct Marks (${max})`,
+      max,
+      isPrimary: true,
+      locked: !!lockMap[c + "|" + bucket],
+      gated: false,
+      gateMsg: "",
+    });
+  }
+  return out;
+}
+
+// exam_plan is the ONLY source used to decide whether a teacher can enter
+// marks; exam_marks is deliberately NOT checked here.
+function buildTeacherExamOptions(ctx: TeacherCtx, plans: any[], locks: any[]) {
+  const classes: string[] = [];
+  const options: Record<string, any[]> = {};
+  const FA_COMPONENTS = ["CT-1", "CT-2", "UT", "HA"];
+  const SA_COMPONENTS = ["SA"];
+  const lockedFor = (c: string, bucket: string) => {
+    const variants = classVariants(c), hit = locks.filter((r) => r.bucket === bucket && variants.includes(r.class));
+    return hit.length === 1 && !!hit[0].locked;
+  };
+
+  for (const { class: c, subject } of ctx.subjects) {
     if (!classes.includes(c)) classes.push(c);
-
-    // exam_plan is the ONLY source used to decide whether a teacher
-    // can enter marks. exam_marks is deliberately NOT checked here.
-    const { data: plans } = await db
-      .from("exam_plan")
-      .select("exam_name, class, subject, exam_date, max_marks")
-      .in("class", classVariants(c));
-
-    const buckets = new Set<string>();
-
-    // A completed exam exists when its exam_plan row matches the
-    // teacher's class + subject and its exam date has passed.
-    // Marks do not need to exist yet.
-    for (const r of plans || []) {
-      const bucket = canonicalBucket(r.exam_name);
-
-      if (!BUCKET_SEQ.includes(bucket)) continue;
-      if (clsCanon(r.class) !== c) continue;
-      if (normSubject(S(r.subject)) !== subject) continue;
-      if (!r.exam_date || S(r.exam_date) >= today()) continue;
-
-      buckets.add(bucket);
-    }
+    // A completed exam exists when its exam_plan row matches the teacher's
+    // class + subject and its exam date has passed. Marks need not exist yet.
+    const mine = plans.filter((r) => clsCanon(r.class) === c && normSubject(S(r.subject)) === subject && r.exam_date && S(r.exam_date) < today());
 
     // Mid Term: one direct mark per subject, out of the scheduled maximum.
-    for (const r of plans || []) {
-      if (!isMidTermName(r.exam_name) || clsCanon(r.class) !== c) continue;
-      if (normSubject(S(r.subject)) !== subject) continue;
-      if (!r.exam_date || S(r.exam_date) >= today()) continue;
+    for (const r of mine) {
+      if (!isMidTermName(r.exam_name)) continue;
       const mx = Number(r.max_marks);
       if (!Number.isFinite(mx) || mx <= 0) continue;
       (options[c] ??= []).push({
         label: `Mid Term · ${subject} · Marks (${mx})`,
         className: c, subject, bucket: MT_BUCKET, component: "MT",
-        locked: await lockState(c, MT_BUCKET), gated: false, gateMsg: ""
+        locked: lockedFor(c, MT_BUCKET), gated: false, gateMsg: ""
       });
     }
 
     // Preserve the standard exam sequence.
-    const orderedBuckets = [...buckets].sort(
-      (a, b) => BUCKET_SEQ.indexOf(a) - BUCKET_SEQ.indexOf(b)
-    );
-
-    for (const bucket of orderedBuckets) {
-      const components = isSA(bucket) ? SA_COMPONENTS : FA_COMPONENTS;
-
-      for (const comp of components) {
-        const locked = await lockState(c, bucket);
-
+    const buckets = new Set<string>(mine.map((r) => canonicalBucket(r.exam_name)).filter((b) => BUCKET_SEQ.includes(b)));
+    for (const bucket of BUCKET_SEQ.filter((b) => buckets.has(b))) {
+      const locked = lockedFor(c, bucket);
+      for (const comp of isSA(bucket) ? SA_COMPONENTS : FA_COMPONENTS) {
         (options[c] ??= []).push({
           label: `${bucket} · ${subject} · ${compLabel(bucket, comp)}`,
-          className: c,
-          subject,
-          bucket,
-          component: comp,
-          locked,
-          gated: false,
-          gateMsg: ""
+          className: c, subject, bucket, component: comp,
+          locked, gated: false, gateMsg: ""
         });
       }
     }
   }
 
-  // Primary classes use one direct mark per scheduled subject. Teacher
-  // responsibility is resolved from the current timetable, including the
-  // explicit Colouring -> Art Zone activity alias.
-  const primaryOptions = await marksGetPrimaryTeacherAssignments(user);
-  for (const option of primaryOptions) {
+  // Primary classes use one direct mark per scheduled subject.
+  for (const option of primaryOptions(ctx, plans, locks)) {
     if (!classes.includes(option.className)) classes.push(option.className);
     (options[option.className] ??= []).push(option);
   }
-
   classes.sort((a, b) => gw(a) - gw(b));
-
   return { classes, options };
+}
+
+async function marksGetTeacherExamOptions(user: string) {
+  const ctx = await teacherCtx(user);
+  const [plans, locks] = await Promise.all([plansForClasses(ctxClasses(ctx)), allLocks()]);
+  return buildTeacherExamOptions(ctx, plans, locks);
+}
+
+/* Which of the teacher's open mark sheets already hold at least one mark?
+   Same answer as opening every sheet with marksGetGrid, from one roster read
+   and one marks read: true = has marks, false = empty, null = cannot tell. */
+async function marksStatusFor(options: Record<string, any[]>, plans: any[]): Promise<Record<string, boolean | null>> {
+  const seen = new Set<string>(), sheets: any[] = [], out: Record<string, boolean | null> = {};
+  for (const o of Object.values(options).flat()) {
+    const k = [o.className, o.subject, o.bucket, o.component].join("|");
+    if (o.locked || seen.has(k)) continue;
+    seen.add(k);
+    if (o.isPrimary) {
+      // the sheet needs a scheduled maximum, exactly like primarySubjectMax()
+      const exam = primaryExamNameForBucket(o.bucket), subj = normSubject(o.subject);
+      const row = plans.find((r) => clsCanon(r.class) === o.className && r.exam_name === exam && S(r.subject) === subj);
+      if (!row || !(Number(row.max_marks) > 0)) { out[k] = null; continue; }
+    }
+    out[k] = false; sheets.push({ ...o, k });
+  }
+  if (!sheets.length) return out;
+
+  const classes = [...new Set(sheets.map((o) => o.className as string))], subjects = [...new Set(sheets.map((o) => normSubject(o.subject)))];
+  const variants = [...new Set(classes.flatMap(classVariants))];
+  const like = (p: string) => `subject.ilike."${p.replace(/["\\]/g, "")}%"`;
+  const subjectFilter = subjects.flatMap((s) => s === "Maths" ? [like("math")] : s === "Social" ? [like("social")] : s === "Science" ? [like("science"), like("general")] : [like(s)]).join(",");
+  const [ids, marks] = await Promise.all([
+    rosterIds(classes),
+    fetchAllRows("exam_marks", "id, class, student_id, bucket, component, subject, scored, absent",
+      (q) => q.in("class", variants).in("bucket", [...new Set(sheets.map((o) => o.bucket))]).or(subjectFilter), ["id"]),
+  ]);
+  const byKey: Record<string, any> = {};
+  for (const o of sheets) byKey[[o.className, normSubject(o.subject), o.bucket, o.component].join("|")] = o;
+  for (const m of marks) {
+    if (m.absent !== true && (m.scored == null || S(m.scored) === "")) continue; // blank placeholder
+    const c = clsCanon(m.class);
+    const direct = byKey[[c, S(m.subject), m.bucket, m.component].join("|")];
+    const o = direct || byKey[[c, normSubject(S(m.subject)), m.bucket, m.component].join("|")];
+    if (!o || (o.isPrimary && m.subject !== normSubject(o.subject))) continue;
+    if (ids[c]?.has(S(m.student_id))) out[o.k] = true;
+  }
+  return out;
+}
+
+// student ids on the current roster, per class (same source as roster())
+async function rosterIds(classes: string[]): Promise<Record<string, Set<string>>> {
+  const yr = await currentYear();
+  const { data: enr, error } = await db.from("student_enrollments")
+    .select("student_uuid, class")
+    .in("class", [...new Set(classes.flatMap(classVariants))]).eq("academic_year", yr).is("leaving_date", null);
+  if (error) throw new Error(`Unable to load Student Management roster: ${error.message}`);
+  const uuids = [...new Set((enr || []).map((e: any) => S(e.student_uuid)).filter(Boolean))], parts: string[][] = [];
+  for (let i = 0; i < uuids.length; i += 150) parts.push(uuids.slice(i, i + 150));
+  const idBy: Record<string, string> = {};
+  for (const r of await Promise.all(parts.map((p) => db.from("students").select("student_uuid, student_id").in("student_uuid", p)))) {
+    if (r.error) throw new Error(`Unable to load students from Student Management: ${r.error.message}`);
+    for (const st of r.data || []) idBy[st.student_uuid] = S(st.student_id);
+  }
+  const out: Record<string, Set<string>> = {};
+  for (const e of enr || []) { const id = idBy[e.student_uuid]; if (id) (out[clsCanon(e.class)] ??= new Set()).add(id); }
+  return out;
 }
 function preferMark(current: any, candidate: any, canonicalClass: string): any {
   if (!current) return candidate;
@@ -1170,16 +1152,19 @@ function preferMark(current: any, candidate: any, canonicalClass: string): any {
 
 async function marksGetGrid(className: string, subject: string, bucket: string, component: string) {
   const c = clsCanon(className); const subj = normSubject(subject);
-  const r = await roster(c);
   if (isPrimaryClass(c)) {
     if (component !== "DIRECT") throw new Error("Primary-school marks use direct entry only.");
-    const max = await primarySubjectMax(c, bucket, subj);
-    const marks = await fetchAllRows(
-      "exam_marks",
-      "*",
-      (q) => q.in("class", classVariants(c)).eq("bucket", bucket).eq("component", "DIRECT").eq("subject", subj),
-      ["class", "student_id", "bucket", "component", "subject"]
-    );
+    const [r, max, marks, locked] = await Promise.all([
+      roster(c),
+      primarySubjectMax(c, bucket, subj),
+      fetchAllRows(
+        "exam_marks",
+        "*",
+        (q) => q.in("class", classVariants(c)).eq("bucket", bucket).eq("component", "DIRECT").eq("subject", subj),
+        ["class", "student_id", "bucket", "component", "subject"]
+      ),
+      lockState(c, bucket),
+    ]);
     const byId: Record<string, any> = {};
     for (const m of marks) byId[S(m.student_id)] = preferMark(byId[S(m.student_id)], m, c);
     return {
@@ -1191,7 +1176,7 @@ async function marksGetGrid(className: string, subject: string, bucket: string, 
       componentLabel: `Direct Marks (${max})`,
       max,
       isPrimary: true,
-      locked: await lockState(c, bucket),
+      locked,
       rows: r.map((student: any) => ({
         id: student.id,
         name: student.name,
@@ -1201,19 +1186,20 @@ async function marksGetGrid(className: string, subject: string, bucket: string, 
       })),
     };
   }
-  let mtMax: number | null = null;
-  if (bucket === MT_BUCKET) {
-    mtMax = (await mtSubjectMaxes(c))[subj] ?? null;
-    if (!mtMax) throw new Error(`${subj} is not part of the Mid Term examination for ${c}.`);
-  }
-  const { data: marks } = await db.from("exam_marks").select("*").in("class", classVariants(c)).eq("bucket", bucket).eq("component", component);
+  const [r, mtMaxes, { data: marks }, locked] = await Promise.all([
+    roster(c),
+    bucket === MT_BUCKET ? mtSubjectMaxes(c) : Promise.resolve({} as Record<string, number>),
+    db.from("exam_marks").select("*").in("class", classVariants(c)).eq("bucket", bucket).eq("component", component),
+    lockState(c, bucket),
+  ]);
+  const mtMax: number | null = bucket === MT_BUCKET ? mtMaxes[subj] ?? null : null;
+  if (bucket === MT_BUCKET && !mtMax) throw new Error(`${subj} is not part of the Mid Term examination for ${c}.`);
   const byId: Record<string, any> = {};
   for (const m of marks || []) {
     if (normSubject(S(m.subject)) !== subj) continue;
     const sid = S(m.student_id);
     byId[sid] = preferMark(byId[sid], m, c);
   }
-  const locked = await lockState(c, bucket);
   return {
     className: c, subject: subj, bucket, component,
     componentLabel: mtMax ? `Mid Term (${mtMax})` : compLabel(bucket, component),
@@ -1844,83 +1830,17 @@ async function getAdminExamSummaryStats() {
 /* ---------------------------------------------------------------------------
    TEACHER TRACKER — upcoming exams, calendar, syllabus assignment
    ------------------------------------------------------------------------ */
-async function planForTeacher(user: string) {
-  // Keep the existing high-school assignment logic, then add Nursery–Grade 5
-  // assignments from the live timetable. Previously teacherSubjects() only
-  // returned Grades 6–10, so primary teachers always saw an empty calendar.
-  const cs = await teacherSubjects(user);
-  const wanted = new Set(cs.map((x) => clsCanon(x.class) + "|" + normSubject(S(x.subject))));
-
-  const rawName = S(user);
-  const clean = rawName
-    .replace(/^(?:MR\.|MRS\.|MS\.|DR\.|SIR|MADAM)\s+/i, "")
-    .replace(/\s+(?:SIR|MADAM)$/i, "")
-    .trim();
-  if (clean) {
-    const variants = new Set<string>([clean, rawName]);
-    const lower = clean.toLowerCase();
-    if (lower === "sathish" || lower === "satish") { variants.add("Sathish"); variants.add("Satish"); }
-    if (lower === "santosh" || lower === "santhosh") { variants.add("Santosh"); variants.add("Santhosh"); }
-    if (lower.startsWith("srinivas")) {
-      variants.add("Srinivas"); variants.add("Srinivas Kodipunjula");
-      variants.add("Srinivas Pulloori"); variants.add("Srinivas Vallakati");
-    }
-    if (lower.startsWith("ramana")) { variants.add("Ramana Prasad"); variants.add("Ramana"); }
-    if (lower === "knr" || lower.includes("narsimha")) {
-      variants.add("KNR"); variants.add("Narsimha Reddy Kasireddy"); variants.add("Narsimha Reddy");
-    }
-
-    // Resolve configured teacher aliases to the same timetable identities.
-    try {
-      const { data: u } = await db.from("users").select("id, name").ilike("name", clean).maybeSingle();
-      if (u) {
-        if (S(u.name)) variants.add(S(u.name));
-        const { data: aliases } = await db.from("teacher_aliases").select("alias_name").eq("user_id", u.id);
-        for (const a of aliases || []) if (S(a.alias_name)) variants.add(S(a.alias_name));
-      } else {
-        const { data: alias } = await db.from("teacher_aliases").select("user_id").ilike("alias_name", clean).maybeSingle();
-        if (alias?.user_id) {
-          const { data: u2 } = await db.from("users").select("name").eq("id", alias.user_id).maybeSingle();
-          if (u2 && S(u2.name)) variants.add(S(u2.name));
-          const { data: aliases2 } = await db.from("teacher_aliases").select("alias_name").eq("user_id", alias.user_id);
-          for (const a of aliases2 || []) if (S(a.alias_name)) variants.add(S(a.alias_name));
-        }
-      }
-    } catch (_) {}
-
-    const filters = [...variants].filter(Boolean).map((name) => {
-      const quoted = `"${name.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
-      return `teacher_name.ilike.${quoted}`;
-    });
-    if (filters.length) {
-      const { data: timetable, error } = await db.from("hw_timetable")
-        .select("class, subject, is_activity, teacher_name")
-        .not("teacher_name", "is", null)
-        .or(filters.join(","));
-      if (error) throw new Error(`Unable to load teacher timetable assignments: ${error.message}`);
-      for (const row of timetable || []) {
-        const c = clsCanon(row.class);
-        if (!isPrimaryClass(c)) continue;
-        const raw = S(row.subject);
-        let subject = "";
-        // Colouring is assessed, but its teacher is assigned to Art Zone.
-        if (["NURSERY", "LKG", "UKG"].includes(c) && raw.toUpperCase() === "ART ZONE" && row.is_activity === true) {
-          subject = "Colouring";
-        } else if (row.is_activity === false) {
-          subject = normSubject(raw);
-        }
-        if (subject) wanted.add(c + "|" + subject);
-      }
-    }
-  }
-
-  if (!wanted.size) return [];
-  const { data, error } = await db.from("exam_plan").select("*");
-  if (error) throw new Error(`Unable to load teacher exam schedule: ${error.message}`);
-  return (data || []).filter((e: any) => wanted.has(clsCanon(e.class) + "|" + normSubject(S(e.subject))));
+// The teacher's own schedule rows: Grades 6-10 plus Nursery-Grade 5 subjects
+// they teach in the live timetable.
+function plansForTeacher(ctx: TeacherCtx, plans: any[]) {
+  const wanted = ctxWanted(ctx);
+  return plans.filter((e: any) => wanted.has(clsCanon(e.class) + "|" + normSubject(S(e.subject))));
 }
-async function getTeacherUpcomingExamsSummary(user: string) {
-  const rows = await planForTeacher(user);
+async function planForTeacher(user: string) {
+  const ctx = await teacherCtx(user);
+  return plansForTeacher(ctx, await plansForClasses(ctxClasses(ctx)));
+}
+function upcomingFrom(rows: any[]) {
   const t = new Date(today());
   const grouped: Record<string, any> = {};
   for (const e of rows) {
@@ -1933,21 +1853,45 @@ async function getTeacherUpcomingExamsSummary(user: string) {
   }
   return Object.values(grouped).sort((a: any, b: any) => a.daysLeft - b.daysLeft).slice(0, 12);
 }
-async function getTeacherExamCalendarPayload(user: string, month: string) {
-  const rows = await planForTeacher(user);
+function calendarFrom(rows: any[], month: string) {
   const pref = month + "-";
   const events: Record<string, any[]> = {};
   for (const e of rows) if (e.exam_date && String(e.exam_date).startsWith(pref))
     (events[e.exam_date] ??= []).push({ rowId: e.id, examName: e.exam_name, grade: clsCanon(e.class), subject: normSubject(S(e.subject)), syllabus: e.syllabus || "", dayName: e.day || dayName(e.exam_date), completed: e.exam_date < today() });
   return { events };
 }
-async function getTeacherAssignedExamsForSyllabus(user: string) {
-  const rows = await planForTeacher(user);
+function assignedFrom(rows: any[]) {
   return rows.map((e: any) => ({
     rowId: e.id, examName: e.exam_name, grade: clsCanon(e.class), gradeLabel: clsCanon(e.class), subject: normSubject(S(e.subject)),
     date: e.exam_date || "", marks: e.max_marks ?? "", isCompleted: e.exam_date ? e.exam_date < today() : false,
     hasSyllabus: !!S(e.syllabus), lessons: S(e.syllabus) ? S(e.syllabus).split(";").map((x: string) => x.trim()).filter(Boolean) : [],
   }));
+}
+async function getTeacherUpcomingExamsSummary(user: string) { return upcomingFrom(await planForTeacher(user)); }
+async function getTeacherExamCalendarPayload(user: string, month: string) { return calendarFrom(await planForTeacher(user), month); }
+async function getTeacherAssignedExamsForSyllabus(user: string) { return assignedFrom(await planForTeacher(user)); }
+
+/* Everything the staff Examinations page (and the teacher home card) shows on
+   opening, in ONE call. Previously the browser made 6 calls plus one more for
+   every class, subject and test. Read-only. A part that cannot be read is null,
+   so the other sections still appear. */
+async function getTeacherExamsHome(user: string, month: string) {
+  const ctx = await teacherCtx(user);
+  const [plans, locks] = await Promise.all([plansForClasses(ctxClasses(ctx)), allLocks()]);
+  const rows = plansForTeacher(ctx, plans);
+  const marksOptions = buildTeacherExamOptions(ctx, plans, locks);
+  let marksStatus: Record<string, boolean | null> | null = null;
+  try { marksStatus = await marksStatusFor(marksOptions.options, plans); } catch (_) { marksStatus = null; }
+  const lockRows: Record<string, Record<string, boolean>> = {};
+  for (const r of locks) if (BUCKET_SEQ.includes(r.bucket)) (lockRows[clsCanon(r.class)] ??= {})[r.bucket] = !!r.locked;
+  return {
+    assigned: assignedFrom(rows),
+    upcoming: upcomingFrom(rows),
+    calendar: month ? calendarFrom(rows, month) : null,
+    locks: { buckets: BUCKET_SEQ, rows: Object.keys(lockRows).sort((a, b) => gw(a) - gw(b)).map((c) => ({ class: c, locks: lockRows[c] })) },
+    marksOptions,
+    marksStatus,
+  };
 }
 async function teacherAddExamSyllabus(rowId: any, lessons: any[], _user: string) {
   const { error } = await db.from("exam_plan").update({ syllabus: (lessons || []).join("; ") }).eq("id", rowId);
@@ -2014,6 +1958,7 @@ const HANDLERS: Record<string, (a: any[], who: any) => Promise<any>> = {
   examBulkSaveSchedule: (a) => examBulkSaveSchedule(a[0]),
 
   // teacher tracker
+  getTeacherExamsHome: (a) => getTeacherExamsHome(S(a[0]), S(a[1])),
   getTeacherUpcomingExamsSummary: (a) => getTeacherUpcomingExamsSummary(S(a[0])),
   getTeacherExamCalendarPayload: (a) => getTeacherExamCalendarPayload(S(a[0]), S(a[1])),
   getTeacherAssignedExamsForSyllabus: (a) => getTeacherAssignedExamsForSyllabus(S(a[0])),
