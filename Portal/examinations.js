@@ -223,15 +223,15 @@
         isSplit = (gn !== null && gn >= 8 && gn <= 10);
       }
       cols = g.subjects.map(function (s) {
-        var colMax = (g.isPrimary && g.subjectMaxes && g.subjectMaxes[s] != null) ? Number(g.subjectMaxes[s]) : g.max;
-        if (!g.isPrimary && isSplit && /^SA-[12]$/.test(g.bucket) && (s === "Physics" || s === "Biology")) {
+        var colMax = ((g.isPrimary || g.perSubjectMax) && g.subjectMaxes && g.subjectMaxes[s] != null) ? Number(g.subjectMaxes[s]) : g.max;
+        if (!g.isPrimary && !g.perSubjectMax && isSplit && /^SA-[12]$/.test(g.bucket) && (s === "Physics" || s === "Biology")) {
           if (g.component === "EX" || g.component === "Exam" || g.component === "Summative Exam") {
             colMax = 40;
           } else if (g.component === "IN" || g.component === "Int" || g.component === "Internal Marks") {
             colMax = 10;
           }
         }
-        return { key: s, label: g.isPrimary ? (s + " (" + colMax + ")") : s, max: colMax };
+        return { key: s, label: (g.isPrimary || g.perSubjectMax) ? (s + " (" + colMax + ")") : s, max: colMax };
       });
     } else {
       cols = g.indicators.map(function (i) { return { key: i.key, label: i.label, max: i.max }; });
@@ -286,7 +286,7 @@
     var lb = host.querySelector(".mk-togglelock");
     if (lb) lb.addEventListener("click", function () {
       var willLock = !g.locked;
-      if (!confirm((willLock ? "Lock" : "Unlock") + " " + g.className + " · " + (g.bucketLabel || g.bucket) + (g.isPrimary ? " for all primary marks-entry teachers?" : " for ALL teachers (academic + holistic)?"))) return;
+      if (!confirm((willLock ? "Lock" : "Unlock") + " " + g.className + " · " + (g.bucketLabel || g.bucket) + (g.isPrimary ? " for all primary marks-entry teachers?" : (g.perSubjectMax ? " for all Mid Term marks-entry teachers?" : " for ALL teachers (academic + holistic)?")))) return;
       P.api("marksSetLock", [g.className, g.bucket, willLock, user]).then(function () { if (onLockToggled) onLockToggled(); }).catch(function (e) { toast("Error: " + (e.message || e), "err"); });
     });
   }
@@ -585,7 +585,7 @@
   }
 
   function renderAdminHolControls(cls, bucket, comp, user, isPrimary, bucketLabel) {
-    var visibleBucket = isPrimary ? (bucketLabel || bucket) : bucket;
+    var visibleBucket = (isPrimary || bucket === "MT") ? (bucketLabel || bucket) : bucket;
     var isSABucket = String(bucket).indexOf("SA") === 0;
     var box = $("mkAHolControls");
     box.innerHTML =
