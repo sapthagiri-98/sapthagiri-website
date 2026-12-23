@@ -286,6 +286,10 @@ window.PORTAL_CONFIG = {
     "fuProposeRestriction", "fuDecideRestriction", "fuAdminActivity", "fuReminderQueue", "fuMarkReminderSent"
   ],
 
+  SUPABASE_HT_BASE:
+    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/hall-ticket-api",
+  SUPABASE_HT_FNS: ["hallTicketGetSign"],
+
   /* Redesign navigation flag: true hides the legacy MI / Weekly Verification / Student Growth menu entries (pages stay reachable by URL;
      set false to restore them instantly; per browser: localStorage pv2_show_legacy=1). */
   REDESIGN_HIDE_LEGACY_MENUS: true,

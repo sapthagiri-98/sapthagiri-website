@@ -95,6 +95,7 @@
     if (!base && (examFns.indexOf(fn) >= 0 || fn === "marksGetAcademicClasses") && CONFIG.SUPABASE_EXAM_BASE) { base = CONFIG.SUPABASE_EXAM_BASE;}
     if (!base && feeFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_FEE_BASE) base = CONFIG.SUPABASE_FEE_BASE;
     if (!base && dashFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_DASH_BASE) base = CONFIG.SUPABASE_DASH_BASE;
+    if (!base && (CONFIG.SUPABASE_HT_FNS || []).indexOf(fn) >= 0) base = CONFIG.SUPABASE_HT_BASE;
     if (!base && fuFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_FU_BASE) base = CONFIG.SUPABASE_FU_BASE;
     if (!base && miFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_MI_BASE) base = CONFIG.SUPABASE_MI_BASE;
     if (!base && sgFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_SG_BASE) base = CONFIG.SUPABASE_SG_BASE;

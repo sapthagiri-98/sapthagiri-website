@@ -3,7 +3,8 @@
    Prints four hall tickets on each A4 landscape sheet (cut into quarters).
    Ticked classes run on continuously, so only the very last sheet can have
    empty quarters. Read-only: uses the exam schedule and the class roster.
-   The principal's signature is kept in this browser only (never uploaded).
+   The principal's signature comes from hall-ticket-api after a management
+   sign-in. Never add the image to this repository or the website.
    ========================================================================= */
 (function (root, factory) {
   "use strict";
@@ -13,7 +14,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
 
-  var PER_SHEET = 4, SIGN_KEY = "sapthagiri.hallTicket.principalSign";
+  var PER_SHEET = 4, OLD_SIGN_KEY = "sapthagiri.hallTicket.principalSign";
   var JSPDF_URL = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
   var EXAMS = [
     ["FA-1", "Formative Assessment 1"], ["FA-2", "Formative Assessment 2"], ["SA-1", "Summative Assessment 1"],
@@ -160,7 +161,7 @@
     return new Promise(function (ok, bad) {
       var i = new Image();
       i.onload = function () { ok(i); };
-      i.onerror = function () { bad(new Error("That image could not be opened. Use a JPG or PNG file.")); };
+      i.onerror = function () { bad(new Error("The logo or signature image could not be opened. Please try again.")); };
       i.src = src;
     });
   }
@@ -177,7 +178,7 @@
       return { data: o.c.toDataURL("image/jpeg", 0.92), w: 1240, h: 240 };
     });
   }
-  // Turns a photo or scan of the signature into clean black ink on white and trims the empty paper around it.
+  // Turns the stored signature image into clean black ink on white and trims the empty paper around it.
   function inkOnly(px, w, h) {
     var lum = new Uint8Array(w * h), hist = new Array(256).fill(0), i, seen = 0, paper = 255;
     for (i = 0; i < lum.length; i++) { lum[i] = Math.round(0.3 * px[i * 4] + 0.59 * px[i * 4 + 1] + 0.11 * px[i * 4 + 2]); hist[lum[i]]++; }
@@ -190,55 +191,36 @@
     }
     return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   }
-  function cleanSign(file) {
-    var url = URL.createObjectURL(file);
-    return loadImage(url).then(function (img) {
-      var k = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
-      var o = canvas(w, h); o.g.drawImage(img, 0, 0, w, h);
+  function cleanSign(src) {
+    return loadImage(src).then(function (img) {
+      var w = img.naturalWidth, h = img.naturalHeight, o = canvas(w, h);
+      o.g.drawImage(img, 0, 0);
       var d = o.g.getImageData(0, 0, w, h), box = inkOnly(d.data, w, h);
-      if (!box) throw new Error("No signature was found in that image. Use a dark signature on plain white paper.");
+      if (!box) throw new Error("The principal's signature could not be read.");
       o.g.putImageData(d, 0, 0);
       var c = canvas(box.w, box.h); c.g.drawImage(o.c, -box.x, -box.y);
       return { data: c.c.toDataURL("image/png"), w: box.w, h: box.h };
-    }).finally(function () { URL.revokeObjectURL(url); });
-  }
-  function readSign() {
-    try { var s = JSON.parse(localStorage.getItem(SIGN_KEY) || "null"); return s && s.data && s.w && s.h ? s : null; } catch (e) { return null; }
+    });
   }
 
   /* ---------------- screen ---------------- */
   function mount(host, ctx) {
     var api = function (fn, args) { return ctx.api(fn, args, { overlay: false }); }, esc = ctx.esc, toast = ctx.toast;
-    var st = { names: {}, key: "", papers: {}, classes: [], rosters: {}, sign: readSign(), run: 0, busy: false };
+    var st = { names: {}, key: "", papers: {}, classes: [], rosters: {}, sign: null, run: 0, busy: false };
     var q = function (s) { return host.querySelector(s); };
     var title = function (key) { return EXAMS.filter(function (e) { return e[0] === key; })[0][1]; };
 
     host.innerHTML =
       '<div class="ht-panel"><p class="view-description" style="margin-top:0;">Four hall tickets print on each A4 sheet. Tick more than one class to continue them on the same sheets and save paper.</p>' +
-      '<div class="ht-top"><div class="ex-field"><label for="htExam">Exam</label><select id="htExam" disabled><option value="">Loading…</option></select></div>' +
-      '<div class="ht-sign"><span class="ht-signbox"></span><span class="ht-signact"></span><input type="file" accept="image/*" hidden></div></div>' +
+      '<div class="ht-top"><div class="ex-field"><label for="htExam">Exam</label><select id="htExam" disabled><option value="">Loading…</option></select></div></div>' +
       '<div class="ht-body"><div class="ex-empty"><i class="material-icons">confirmation_number</i>Choose an exam to see its classes.</div></div></div>';
 
-    function drawSign() {
-      q(".ht-signbox").innerHTML = st.sign ? '<img alt="Principal\'s signature" src="' + esc(st.sign.data) + '">' : "No principal signature yet";
-      q(".ht-signact").innerHTML = '<button type="button" class="ex-abtn" data-a="pick"><i class="material-icons">upload</i> ' + (st.sign ? "Change" : "Upload signature") + "</button>" +
-        (st.sign ? ' <button type="button" class="ex-abtn danger" data-a="drop">Remove</button>' : "");
+    // The first version kept an uploaded signature in the browser; clear any left behind.
+    try { localStorage.removeItem(OLD_SIGN_KEY); } catch (e) { /* storage off */ }
+    function loadSign() {
+      if (st.sign) return Promise.resolve(st.sign);
+      return api("hallTicketGetSign", []).then(cleanSign).then(function (s) { return (st.sign = s); });
     }
-    q(".ht-signact").addEventListener("click", function (e) {
-      var b = e.target.closest("[data-a]"); if (!b) return;
-      if (b.getAttribute("data-a") === "pick") return q(".ht-sign input").click();
-      try { localStorage.removeItem(SIGN_KEY); } catch (x) { /* storage off: nothing saved */ }
-      st.sign = null; drawSign();
-    });
-    q(".ht-sign input").addEventListener("change", function () {
-      var f = this.files[0]; this.value = ""; if (!f) return;
-      cleanSign(f).then(function (s) {
-        st.sign = s; drawSign();
-        try { localStorage.setItem(SIGN_KEY, JSON.stringify(s)); toast("Signature saved on this computer.", "ok"); }
-        catch (x) { toast("Signature added for now, but this browser could not save it.", "err"); }
-      }).catch(function (x) { toast(x.message || String(x), "err"); });
-    });
-    drawSign();
 
     api("examGetScheduleFilters", []).then(function (f) {
       ((f && f.examNames) || []).forEach(function (n) { var k = examKey(n); if (k) (st.names[k] = st.names[k] || []).push(n); });
@@ -320,8 +302,8 @@
       var win = root.open("", "_blank");
       if (win) win.document.write('<title>Hall tickets</title><p style="font:16px sans-serif;padding:32px">Preparing hall tickets…</p>');
       st.busy = true; drawSum();
-      Promise.all([loadJsPdf(), loadLogo()]).then(function (r) {
-        var doc = buildPdf(r[0], tickets, { logo: r[1], sign: st.sign }, "Hall Tickets - " + exam);
+      Promise.all([loadJsPdf(), loadLogo(), loadSign()]).then(function (r) {
+        var doc = buildPdf(r[0], tickets, { logo: r[1], sign: r[2] }, "Hall Tickets - " + exam);
         if (win && !win.closed) { doc.autoPrint(); win.location.href = doc.output("bloburl"); }
         else { doc.save("Hall Tickets - " + exam + ".pdf"); toast("The PDF was downloaded because the browser blocked the new tab.", "ok"); }
       }).catch(function (e) { if (win) win.close(); toast(e.message || String(e), "err"); })

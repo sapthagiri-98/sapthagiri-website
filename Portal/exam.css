@@ -1443,9 +1443,6 @@
 .ht-panel{background:#fff;border:1px solid var(--border);border-radius:18px;padding:22px 24px;margin-top:18px;box-shadow:var(--shadow-sm)}
 .ht-top{display:flex;gap:16px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
 .ht-top .ex-field{min-width:260px}
-.ht-sign{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ht-signbox{display:inline-flex;align-items:center;justify-content:center;min-width:150px;height:48px;padding:4px 12px;border:1px dashed var(--border);border-radius:10px;background:#fff;font-size:12.5px;color:var(--text-muted)}
-.ht-signbox img{max-height:40px;max-width:170px}
 .ht-classes{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:12px}
 .ht-class{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:#fff;cursor:pointer;margin:0;text-transform:none;letter-spacing:0}
 .ht-class.on{border-color:var(--maroon);background:#fdf6f6}
