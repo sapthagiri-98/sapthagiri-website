@@ -4,7 +4,7 @@
 set -e; cd "$(dirname "$0")/.."
 DENO=${DENO:-deno}; . /tmp/claude-0/s/690247667595/scratchpad/qa/env.sh
 pkill -f "deno run -A --no-lock supabase/functions" 2>/dev/null || true; sleep 1
-for pair in mi-api:9001 student-growth-api:9002; do n=${pair%%:*}; p=${pair##*:}
+for pair in mi-api:9001; do n=${pair%%:*}; p=${pair##*:}
   DENO_CERT=${DENO_CERT:-/root/.ccr/ca-bundle.crt} DENO_SERVE_ADDRESS=tcp:127.0.0.1:$p SUPABASE_URL=http://127.0.0.1:54321 \
   SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY MI_CRON_SECRET=$MI_CRON_SECRET nohup $DENO run -A --no-lock supabase/functions/$n/index.ts > qa/fn-$n.log 2>&1 &
 done

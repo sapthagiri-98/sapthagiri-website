@@ -124,7 +124,7 @@ await test("SEC-S01", "No service-role key, JWT secret or non-anon JWT in Portal
 });
 await test("SEC-S02", "Function source never returns password hashes / session tokens (users table projection)", async () => {
   const strip = (t) => t.split("\n").filter(l => !/^\s*(\/\/|\/?\*)/.test(l)).map(l => l.replace(/\/\/ .*$/, "")).join("\n");
-  const src = strip(fs.readFileSync(new URL("../supabase/functions/mi-api/mi-service.ts", import.meta.url), "utf8") + fs.readFileSync(new URL("../supabase/functions/student-growth-api/sg-service.ts", import.meta.url), "utf8"));
+  const src = strip(fs.readFileSync(new URL("../supabase/functions/mi-api/mi-service.ts", import.meta.url), "utf8") + fs.readFileSync(new URL("../supabase/functions/fln-api/fln-service.ts", import.meta.url), "utf8"));
   assert(!/password|token/i.test(src.replace(/x-session-token|p_token/g, "")), "password/token column referenced");
 });
 save();

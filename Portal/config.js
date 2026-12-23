@@ -304,18 +304,11 @@ window.PORTAL_CONFIG = {
     "rdHome", "rdAttendance", "rdMarks", "rdSyllabus", "rdFees", "rdSpokenFln", "rdTeachers", "rdExamMapGet", "rdExamMapConfirm", "rdScopeGet", "rdScopeSave", "rdFlnLadder", "rdFlnExpectSave", "rdMyWork"
   ],
 
-  /* Student Growth Passport (additive; deploy student-growth-api before use) */
-  SUPABASE_SG_BASE:
-    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/student-growth-api",
+  /* FLN Audit: Foundational Literacy and Numeracy, Nursery to Class 9 */
+  SUPABASE_FLN_BASE:
+    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/fln-api",
 
-  SUPABASE_SG_FNS: [
-    "sgWhoAmI", "sgSeedLibrary", "sgGetConfig", "sgSaveConfig", "sgListCompetencies", "sgSetCompetencyActive",
-    "sgListAssignments", "sgSetAssignment", "sgSetSingleAssessor", "sgEndAssignment", "sgGenerateTasks",
-    "sgMyWork", "sgClassTasks", "sgSaveAssessments", "sgStudentPassport", "sgOverview", "sgSupportList",
-    "sgReportData", "sgSaveRemark", "sgLogReports",
-    "stuWhoAmI", "stuSearch", "stuProfile", "stuSaveRemark", "stuReleaseReport", "actTypes", "actRoster", "actSave", "actVoid",
-    "seRoster", "seSave", "flnRoster", "flnSave"
-  ]
+  SUPABASE_FLN_FNS: ["flnHome", "flnClass", "flnSaveOral", "flnSavePapers", "flnReport", "flnSchool", "flnNewRound"]
 };
 
 /* LOCAL DEV ONLY (explicit opt-in): the in-memory dev API holds SYNTHETIC students and is never used by default.
@@ -333,7 +326,6 @@ window.PORTAL_CONFIG = {
   window.PORTAL_CONFIG.DEV_API = on;
   if (!on) return;
   window.PORTAL_CONFIG.SUPABASE_MI_BASE = "http://localhost:8787/mi-api";
-  window.PORTAL_CONFIG.SUPABASE_SG_BASE = "http://localhost:8787/student-growth-api";
   document.addEventListener("DOMContentLoaded", function () {
     var b = document.createElement("div");
     b.textContent = "DEVELOPMENT DATA — synthetic students, not the live school database  |  Sign in as: ";

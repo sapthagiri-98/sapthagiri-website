@@ -25,6 +25,7 @@
     { key: "Staff Attendance Tracker", group: "mgmt" },
     { key: "Holidays Management",      group: "mgmt" },
     { key: "Examinations Management",  group: "mgmt" },
+    { key: "FLN Audit",                group: "mgmt" },
     { key: "Timetable Management",     group: "mgmt" },
     { key: "Student Management",       group: "mgmt" },
     { key: "Fee Ledger Database",      group: "mgmt" },
@@ -273,6 +274,7 @@
           if (at >= 0) list.splice(at + 1, 0, { key: "Fee Follow-up", group: "teacherOnly" });
           else list.push({ key: "Fee Follow-up", group: "teacherOnly" });
         }
+        if (!list.some(function (m) { return m && m.key === "FLN Audit"; })) list.push({ key: "FLN Audit", group: "mgmt" });
         MODULES = list;
       } else {
         MODULES = MODULES_FALLBACK;

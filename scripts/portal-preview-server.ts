@@ -11,11 +11,14 @@ import { makeFuDb } from '../Portal/tests/helpers/fudb'
 import { createFollowupService } from '../supabase/functions/followup-api/followup-service'
 import { synthetic, TODAY } from './followup-synthetic'
 import { homeHandle, teacherHandle } from './home-synthetic'
+import { flnDb } from '../Portal/tests/helpers/fln-fixtures'
+import { createFlnService } from '../supabase/functions/fln-api/fln-service'
 
 const PORTAL = path.resolve(__dirname, '../Portal')
 const PORT = Number(process.env.PORT || 8790)
 const T = makeFuDb(synthetic())
 const svc = createFollowupService(T.db, { today: () => TODAY, nowMin: () => 18 * 60 })
+const fln: any = createFlnService(flnDb().db)
 const ADMIN_PW = 'admin-test', TEACHER_PW = 'teacher-test'
 const sessions = new Map<string, { name: string; role: string }>()
 const MIME: any = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.json': 'application/json' }
@@ -47,6 +50,7 @@ async function handle(b: any, token: string) {
   }
   const who = sessions.get(token)
   if (!who) throw new Error('Not signed in or session expired.')
+  if (fln.handlers[fn]) return fln.handlers[fn](a, { ...who, permissions: who.role === 'Management' ? {} : { 'FLN Audit': true } })
   { const h = who.role === 'Management' ? homeHandle(fn, a) : teacherHandle(fn, a); if (h !== undefined) return h }   // Management home dashboard (synthetic)
   if (FU.has(fn)) return (svc.handlers as any)[fn](a, who.role === 'Management' ? { name: 'Principal', role: 'Management' } : who)
   throw new Error('This page needs data that the synthetic local preview does not provide (' + fn + ').')

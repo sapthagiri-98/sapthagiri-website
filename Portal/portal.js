@@ -82,7 +82,7 @@
     var dashFns = CONFIG.SUPABASE_DASH_FNS || [];
     var fuFns = CONFIG.SUPABASE_FU_FNS || [];            // Class In-charge & Fee Follow-up
     var miFns = CONFIG.SUPABASE_MI_FNS || [];            // Management Intelligence + Weekly Verification
-    var sgFns = CONFIG.SUPABASE_SG_FNS || [];            // Student Growth Passport
+    var flnFns = CONFIG.SUPABASE_FLN_FNS || [];          // FLN Audit
     var base = null;
 
     if (attFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_ATT_BASE) base = CONFIG.SUPABASE_ATT_BASE;
@@ -98,7 +98,7 @@
     if (!base && (CONFIG.SUPABASE_HT_FNS || []).indexOf(fn) >= 0) base = CONFIG.SUPABASE_HT_BASE;
     if (!base && fuFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_FU_BASE) base = CONFIG.SUPABASE_FU_BASE;
     if (!base && miFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_MI_BASE) base = CONFIG.SUPABASE_MI_BASE;
-    if (!base && sgFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_SG_BASE) base = CONFIG.SUPABASE_SG_BASE;
+    if (!base && flnFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_FLN_BASE) base = CONFIG.SUPABASE_FLN_BASE;
 
     if (base) {
       var sess = Session.get();
@@ -107,7 +107,7 @@
         "apikey": (CONFIG.SUPABASE_ANON || ""),
         "x-session-token": ((sess && sess.token) || "") };
       var UNAVAIL = "Unable to load school data. Please check the connection or contact the administrator.";
-      var isNew = (base === CONFIG.SUPABASE_MI_BASE || base === CONFIG.SUPABASE_SG_BASE);
+      var isNew = (base === CONFIG.SUPABASE_MI_BASE || base === CONFIG.SUPABASE_FLN_BASE);
       return fetch(base, { method: "POST", headers: headers, body: JSON.stringify({ fn: fn, args: args || [] }) })
         .catch(function (e) { if (isNew) throw new Error(UNAVAIL); throw e; })
         .then(function (r) { return r.text(); }).then(function (text) {
@@ -233,14 +233,10 @@
     { id: "payroll", label: "Payroll Management", icon: "payments", href: "salary-management.html", perm: "Payroll Management", mgmt: true, desc: "Salary assignments · Monthly payroll · Salary slips" },
     { id: "timetable", label: "Timetable Management", icon: "calendar_view_week", href: "timetable.html", perm: "Timetable Management", mgmt: true, desc: "Master class timetable · Drives Homework & Exams" },
     { id: "followup", label: "Fee Follow-up", icon: "support_agent", href: "class-followup.html", perm: "Fee Follow-up", fu: true, desc: "My class · Parent follow-up (no fee amounts)" },
-    /* Redesign (Blueprint §4): three destinations. The legacy MI / Weekly Verification / Student Growth entries below are hidden through
-       CONFIG.REDESIGN_HIDE_LEGACY_MENUS (reversible; pages and data are untouched). */
-    { id: "mywork", label: "My Work", icon: "work", href: "my-work.html", perm: "Student Growth", teacherOnly: true, desc: "Your class status · Assessments" },
-    { id: "activity", label: "Activity Entry", icon: "sports_soccer", href: "my-work.html#activity", perm: "Activity Entry", explicit: true, desc: "Record sports, arts and assembly for a group" },
-    { id: "student", label: "Student", icon: "person_search", href: "student-profile.html", perm: "Student Growth", desc: "Profile · Annual growth report" },
+    { id: "fln", label: "FLN Audit", icon: "auto_stories", href: "fln-audit.html", perm: "FLN Audit", explicit: true, desc: "Reading, writing and maths check · Nursery to Class 9" },
+    /* Hidden through CONFIG.REDESIGN_HIDE_LEGACY_MENUS (reversible). */
     { id: "mi", label: "Management Intelligence", icon: "insights", href: "management-intelligence.html", perm: "Management Intelligence", mgmt: true, desc: "Weekly review · Actions · Reports" },
-    { id: "weekverify", label: "Weekly Verification", icon: "task_alt", href: "weekly-verification.html", perm: "Weekly Verification", teacherOnly: true, desc: "Confirm your weekly records" },
-    { id: "growth", label: "Student Growth", icon: "trending_up", href: "student-growth.html", perm: "Student Growth", desc: "Competency assessment · Growth passport" }
+    { id: "weekverify", label: "Weekly Verification", icon: "task_alt", href: "weekly-verification.html", perm: "Weekly Verification", teacherOnly: true, desc: "Confirm your weekly records" }
   ];
 
   /* Fee Follow-up is shown to Management and to the authorised class in-charge only.
@@ -287,8 +283,9 @@
     var hideLegacy = (CONFIG.REDESIGN_HIDE_LEGACY_MENUS !== false), showLegacy = false;
     try { showLegacy = localStorage.getItem("pv2_show_legacy") === "1"; } catch (e) {}
     return MENU.filter(function (m) {
-      if (hideLegacy && !showLegacy && (m.id === "mi" || m.id === "weekverify" || m.id === "growth")) return false;
-      if (m.explicit) return isMgmt || perms[m.perm] === true;   // visible only when the permission was explicitly granted
+      if (hideLegacy && !showLegacy && (m.id === "mi" || m.id === "weekverify")) return false;
+      // Audit: full Management logins (not limited ones), and anyone who was given the permission. fln-api checks the same rule.
+      if (m.explicit) return perms[m.perm] === true || (isMgmt && perms[m.perm] !== false && perms["Student Management"] !== false);
       if (m.fu) return isMgmt || (perms[m.perm] !== false && _fuInCharge(session));   // checkbox OFF hides it; ON still needs the in-charge assignment
       // Hide Users page in mobile admin view
       if (isMob && isMgmt && m.id === "usermgmt") return false;
@@ -329,7 +326,7 @@
     var homeLink = session.role === "Management" ? '<a class="pv2-navitem ' + (activeId === "home" ? "active" : "") + '" href="dashboard.html"><i class="material-icons">space_dashboard</i><span>Dashboard</span></a>' : "";
     if (side) side.innerHTML = '<div class="pv2-sidebar-inner"><div class="pv2-sidebar-title">Portal Modules</div>' + homeLink + items.map(function (m) { return '<a class="pv2-navitem ' + (m.id === eff ? "active" : "") + '" href="' + _href(m) + '"><i class="material-icons">' + m.icon + '</i><span>' + m.label + '</span>' + (m.soon ? '<em class="pv2-soon">Soon</em>' : "") + '</a>'; }).join("") + '</div>';
     var mob = document.getElementById("mobileNav");
-    var SHORT = { home: "Home", attendance: "Attendance", homework: "Homework", schedule: "Schedule", attlog: "My Log", stafftrack: "Staff", holidays: "Holidays", syllabus: "Syllabus", exams: "Exams", examstrack: "Exam Track", fees: "Fees", feemgmt: "Fee Mgmt", studentmgmt: "Students", usermgmt: "Users", payroll: "Payroll", timetable: "Timetable", followup: "Follow-up" };
+    var SHORT = { home: "Home", attendance: "Attendance", homework: "Homework", schedule: "Schedule", attlog: "My Log", stafftrack: "Staff", holidays: "Holidays", syllabus: "Syllabus", exams: "Exams", examstrack: "Exam Track", fees: "Fees", feemgmt: "Fee Mgmt", studentmgmt: "Students", usermgmt: "Users", payroll: "Payroll", timetable: "Timetable", followup: "Follow-up", fln: "FLN Audit" };
     // Mobile bottom navigation: a permanent "Home" (dashboard launcher) followed
     // by the same permission-filtered modules used on desktop. No duplicate logic.
     var homeItem = '<a class="' + (activeId === "home" ? "active" : "") + '" href="dashboard.html"><i class="material-icons">home</i><span>Home</span></a>';

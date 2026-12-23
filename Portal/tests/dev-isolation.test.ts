@@ -15,7 +15,7 @@ describe('dev API isolation', () => {
   beforeEach(() => { document.body.innerHTML = '' })
   it('localhost WITHOUT ?devapi=1 still uses live Supabase', () => {
     const c = load('http://localhost:8080/management-intelligence.html')
-    expect(c.SUPABASE_MI_BASE).toContain('supabase.co'); expect(c.SUPABASE_SG_BASE).toContain('supabase.co'); expect(c.DEV_API).toBe(false)
+    expect(c.SUPABASE_MI_BASE).toContain('supabase.co'); expect(c.SUPABASE_FLN_BASE).toContain('supabase.co'); expect(c.DEV_API).toBe(false)
   })
   it('?devapi=1 on localhost opts in to the synthetic API', () => {
     const c = load('http://localhost:8080/x.html?devapi=1')
