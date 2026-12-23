@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 // @ts-ignore
 import HT from '../hall-tickets.js'
+import { longAbsent } from '../../supabase/functions/hall-ticket-api/long-absent.ts'
 
 describe('hall tickets', () => {
   it('offers only FA, SA and Mid Term exams, whichever way they are named', () => {
@@ -30,5 +31,16 @@ describe('hall tickets', () => {
     expect(HT.inkOnly(px, w, h)).toEqual({ x: 3, y: 2, w: 3, h: 2 })
     expect([px[0], px[(2 * w + 3) * 4]]).toEqual([255, 0])
     expect(HT.inkOnly(new Uint8ClampedArray(w * h * 4).fill(240), w, h)).toBeNull()
+  })
+  it('asks about long-absent students only when leaving them out saves a sheet', () => {
+    const t = (n: number, away: number) => Array.from({ length: n }, (_, i) => ({ away: i < away ? { days: 28 } : null }))
+    expect([[17, 1], [18, 1], [18, 2], [16, 1], [17, 0]].map(([n, a]) => HT.paperSavers(t(n, a)).length)).toEqual([1, 0, 2, 0, 0])
+  })
+  it('long absent means 30 days without a present mark and 15 marked absent days', () => {
+    const days = (n: number, from: string) => Array.from({ length: n }, (_, i) => new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10))
+    expect(longAbsent('2026-11-17', days(28, '2026-11-18'), '2026-12-23')).toEqual({ lastPresent: '2026-11-17', days: 28 })
+    expect(longAbsent('2026-12-01', days(20, '2026-12-02'), '2026-12-23')).toBeNull() // only 22 days
+    expect(longAbsent('2026-10-01', days(5, '2026-11-10'), '2026-11-14')).toBeNull() // a long holiday
+    expect(longAbsent('', days(4, '2026-12-20'), '2026-12-23')).toBeNull() // new admission
   })
 })

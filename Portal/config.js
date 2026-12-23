@@ -288,7 +288,7 @@ window.PORTAL_CONFIG = {
 
   SUPABASE_HT_BASE:
     "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/hall-ticket-api",
-  SUPABASE_HT_FNS: ["hallTicketGetSign"],
+  SUPABASE_HT_FNS: ["hallTicketGetSign", "hallTicketLongAbsent"],
 
   /* Redesign navigation flag: true hides the legacy MI / Weekly Verification / Student Growth menu entries (pages stay reachable by URL;
      set false to restore them instantly; per browser: localStorage pv2_show_legacy=1). */

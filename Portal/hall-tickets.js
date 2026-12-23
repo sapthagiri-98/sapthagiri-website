@@ -203,10 +203,17 @@
     });
   }
 
+  /* Long-absent students among the tickets, but only when leaving them out saves a sheet. */
+  function paperSavers(tickets) {
+    var away = tickets.filter(function (t) { return t.away; });
+    return sheetsFor(tickets.length - away.length) < sheetsFor(tickets.length) ? away : [];
+  }
+  function sheetsFor(n) { return Math.ceil(n / PER_SHEET); }
+
   /* ---------------- screen ---------------- */
   function mount(host, ctx) {
     var api = function (fn, args) { return ctx.api(fn, args, { overlay: false }); }, esc = ctx.esc, toast = ctx.toast;
-    var st = { names: {}, key: "", papers: {}, classes: [], rosters: {}, sign: null, run: 0, busy: false };
+    var st = { names: {}, key: "", papers: {}, classes: [], rosters: {}, sign: null, away: {}, awayReady: Promise.resolve(), asking: null, run: 0, busy: false };
     var q = function (s) { return host.querySelector(s); };
     var title = function (key) { return EXAMS.filter(function (e) { return e[0] === key; })[0][1]; };
 
@@ -231,7 +238,7 @@
     }).catch(function (e) { q(".ht-body").innerHTML = '<div class="ex-empty"><i class="material-icons">error_outline</i>' + esc(e.message || e) + "</div>"; });
 
     q("#htExam").addEventListener("change", function () {
-      var key = st.key = this.value, run = ++st.run;
+      var key = st.key = this.value, run = ++st.run; st.asking = null;
       if (!key) { q(".ht-body").innerHTML = '<div class="ex-empty"><i class="material-icons">confirmation_number</i>Choose an exam to see its classes.</div>'; return; }
       q(".ht-body").innerHTML = '<div class="ex-loading"><i class="material-icons">sync</i><div style="margin-top:8px;">Loading classes…</div></div>';
       Promise.all(st.names[key].map(function (n) { return api("examGetScheduleTable", [n, ""]); })).then(function (all) {
@@ -245,6 +252,10 @@
           st.papers = papers;
           st.classes = list.map(function (c) { return { cls: c, n: (st.rosters[c] || []).length, on: false }; });
           drawClasses();
+          // If this check fails, everyone is printed as usual.
+          st.awayReady = api("hallTicketLongAbsent", [list]).then(function (a) {
+            (a || []).forEach(function (x) { if (x.id) st.away[x.id] = x; st.away[x.uuid] = x; });
+          }).catch(function () { /* nobody is left out */ });
         });
       }).catch(function (e) { if (run === st.run) q(".ht-body").innerHTML = '<div class="ex-empty"><i class="material-icons">error_outline</i>' + esc(e.message || e) + "</div>"; });
     });
@@ -265,6 +276,7 @@
       var can = st.classes.filter(function (c) { return c.n; });
       q("[data-a=all]").textContent = can.length && can.every(function (c) { return c.on; }) ? "Untick all" : "Tick all classes";
       var p = plan(st.classes), s = q(".ht-sum");
+      if (st.asking) return drawAsk(s);
       if (!p.total) { s.innerHTML = '<div class="ht-line">Tick the classes to print.</div>'; return; }
       var filled = PER_SHEET - p.blanks;
       s.innerHTML = '<div class="ht-line"><b>' + p.total + " hall ticket" + (p.total > 1 ? "s" : "") + " on " + p.sheets + " sheet" + (p.sheets > 1 ? "s" : "") + "</b>" +
@@ -275,29 +287,62 @@
         }).join("") + "</div>" : "") +
         '<button type="button" class="btn btn-success" data-a="print" style="width:auto;padding:11px 20px;margin-top:12px;"' + (st.busy ? " disabled" : "") + '><i class="material-icons" style="color:#fff;">print</i> Print hall tickets</button>';
     }
+    function ddmmyyyy(iso) { return String(iso).split("-").reverse().join("-"); }
+    function pages(n) { return n + " sheet" + (n === 1 ? "" : "s"); }
+    function askLeft() { return st.asking.all.length - st.asking.away.filter(function (t) { return t.skip; }).length; }
+    function drawAsk(s) {
+      var a = st.asking, left = askLeft(), all = sheetsFor(a.all.length);
+      s.innerHTML = '<div class="ht-line"><b>' + (a.away.length > 1 ? "These students have" : "This student has") + " been absent for a long time. Leave out the hall ticket to save paper?</b></div>" +
+        '<div class="ht-away">' + a.away.map(function (t, i) {
+          return '<label><input type="checkbox" data-skip="' + i + '"' + (t.skip ? " checked" : "") + "><span><b>" + esc(t.name) + "</b> · Class " + esc(t.classLabel) + "<small>" +
+            (t.away.lastPresent ? "Last present on " + esc(ddmmyyyy(t.away.lastPresent)) : "Never present this year") + " · absent " + esc(t.away.days) + " school days since</small></span></label>";
+        }).join("") + '</div><div class="ht-line">Ticked students are left out: ' + left + " hall ticket" + (left === 1 ? "" : "s") + " on " + pages(sheetsFor(left)) + " instead of " + pages(all) + ".</div>" +
+        '<div class="ht-tips"><button type="button" class="btn btn-success" data-a="skip" style="width:auto;padding:11px 20px;"' + (left && left < a.all.length ? "" : " disabled") + ">Leave out and print</button>" +
+        '<button type="button" class="ex-abtn" data-a="everyone">Print everyone</button><button type="button" class="ex-abtn" data-a="cancel">Cancel</button></div>';
+    }
     q(".ht-body").addEventListener("change", function (e) {
+      if (e.target.matches("[data-skip]")) { st.asking.away[+e.target.getAttribute("data-skip")].skip = e.target.checked; return drawSum(); }
       if (!e.target.matches("[data-i]")) return;
+      st.asking = null;
       st.classes[+e.target.getAttribute("data-i")].on = e.target.checked; drawSum();
     });
     q(".ht-body").addEventListener("click", function (e) {
       var b = e.target.closest("[data-add],[data-a]"); if (!b) return;
-      var add = b.getAttribute("data-add");
+      var add = b.getAttribute("data-add"), act = b.getAttribute("data-a"), ask = st.asking;
+      st.asking = null;
+      if (act === "skip" || act === "everyone") return print(act === "skip" ? ask.all.filter(function (t) { return !t.skip; }) : ask.all);
+      if (act === "cancel") return drawSum();
       if (add) st.classes.forEach(function (c) { if (c.cls === add) c.on = true; });
-      else if (b.getAttribute("data-a") === "all") {
+      else if (act === "all") {
         var can = st.classes.filter(function (c) { return c.n; }), to = !can.every(function (c) { return c.on; });
         can.forEach(function (c) { c.on = to; });
-      } else return print();
+      } else return review();
       drawSum();
     });
 
-    function print() {
+    function review() {
       if (st.busy) return;
+      var run = st.run; st.busy = true; drawSum();
+      st.awayReady.then(function () {
+        st.busy = false; if (run !== st.run) return;
+        var all = collect(), away = paperSavers(all);
+        if (!away.length) return print(all);
+        away.forEach(function (t) { t.skip = true; });
+        st.asking = { all: all, away: away }; drawSum();
+      });
+    }
+    function collect() {
       var exam = title(st.key), tickets = [];
       st.classes.forEach(function (c) {
         if (c.on) st.rosters[c.cls].forEach(function (s) {
-          tickets.push({ exam: exam, name: String(s.name || ""), classLabel: classLabel(c.cls).replace(/^Class /, ""), roll: s.roll ? String(s.roll) : "", papers: st.papers[c.cls] });
+          tickets.push({ exam: exam, name: String(s.name || ""), classLabel: classLabel(c.cls).replace(/^Class /, ""), roll: s.roll ? String(s.roll) : "", papers: st.papers[c.cls], away: st.away[s.id] || null });
         });
       });
+      return tickets;
+    }
+    function print(tickets) {
+      if (st.busy || !tickets.length) return;
+      var exam = tickets[0].exam;
       // Opened during the click so the browser does not block it; the PDF is loaded into it when ready.
       var win = root.open("", "_blank");
       if (win) win.document.write('<title>Hall tickets</title><p style="font:16px sans-serif;padding:32px">Preparing hall tickets…</p>');
@@ -311,5 +356,5 @@
     }
   }
 
-  return { mount: mount, examKey: examKey, papersByClass: papersByClass, plan: plan, classLabel: classLabel, inkOnly: inkOnly, buildPdf: buildPdf };
+  return { mount: mount, examKey: examKey, papersByClass: papersByClass, plan: plan, paperSavers: paperSavers, classLabel: classLabel, inkOnly: inkOnly, buildPdf: buildPdf };
 });

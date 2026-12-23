@@ -1454,3 +1454,7 @@
 .ht-sum{margin-top:14px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:#f8fafc;font-size:13.5px}
 .ht-line+.ht-line{margin-top:4px}.ht-line.warn{color:#b45309;font-weight:700}
 .ht-tips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.ht-away{display:grid;gap:8px;margin:10px 0}
+.ht-away label{display:flex;gap:10px;align-items:flex-start;margin:0;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13.5px;font-weight:500;color:var(--text-main)}
+.ht-away input{width:18px;height:18px;margin:1px 0 0;flex:0 0 auto;accent-color:var(--maroon)}
+.ht-away small{display:block;font-size:12px;color:var(--text-muted);margin-top:2px}
