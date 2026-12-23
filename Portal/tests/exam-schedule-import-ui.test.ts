@@ -37,7 +37,7 @@ describe('Exam Schedule Import Wizard UI', () => {
 
     const dropzone = document.getElementById('exWizDropzone');
     expect(dropzone).not.toBeNull();
-    expect(dropzone?.textContent).toContain('Auto-detects class sheets: 6, 7, 8, 9, 10');
+    expect(dropzone?.textContent).toContain('Auto-detects class sheets: Nursery, LKG, UKG, 1–10');
   });
 
   it('2. Prompts user "Which classes schedule do you want to update?" with detected classes', async () => {

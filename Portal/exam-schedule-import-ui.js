@@ -4,7 +4,8 @@
 
    Workflow:
    Step 1: Upload Workbook (.xlsx, .xls)
-           Automatically detects class sheets (6, 7, 8, 9, 10).
+           Automatically detects class sheets (Nursery, LKG, UKG, 1 to 10).
+           Nursery to Class 5: FA 1-4 and SA 1-2 only; exams already in the portal get only their date.
            Ignores Column F onwards (no automatic syllabus assignment).
    Step 2: Class Selection Prompt ("Which classes schedule do you want to update?")
            User selects target classes with quick Select/Clear All toggles.
@@ -147,14 +148,16 @@
           <div id="exWizStepUpload">
             <p style="margin-top:0;font-size:13.5px;color:#475569;">
               Upload the examination schedule workbook (e.g. <b>Class Tests Schedule.xlsx</b>).
-              Individual class sheets (<b>6, 7, 8, 9, 10</b>) are auto-detected.
+              Individual class sheets (<b>Nursery, LKG, UKG, 1 to 10</b>) are auto-detected.
               Column F onwards (syllabus) is ignored so teachers can map lessons interactively.
+              Exams already in the portal are matched and get the dates from this file; their syllabus is not touched.
             </p>
 
             <div class="ex-dropzone" id="exWizDropzone">
               <i class="material-icons">cloud_upload</i>
               <p><b>Click to browse</b> or drag and drop your Excel schedule (.xlsx, .xls)</p>
-              <div class="sub">Auto-detects class sheets: 6, 7, 8, 9, 10 · Supports CT 1–8, FA 1–4, SA 1–2 and Mid Term</div>
+              <div class="sub">Auto-detects class sheets: Nursery, LKG, UKG, 1–10</div>
+              <div class="sub">Nursery–5: FA 1–4 and SA 1–2 · 6–10: CT 1–8, FA 1–4, SA 1–2 and Mid Term</div>
               <input type="file" id="exWizFileInput" accept=".xlsx,.xls" style="display:none;">
             </div>
 
@@ -247,12 +250,12 @@
           var workbook = XLSX.read(data, { type: "array" });
           IMPORT_STATE.workbook = workbook;
 
-          // Parse records identifying class directly from sheet names (6, 7, 8, 9, 10)
+          // Parse records identifying class directly from sheet names (Nursery, LKG, UKG, 1 to 10)
           var parseRes = Parser.parseScheduleWorkbook(workbook);
           IMPORT_STATE.parseRes = parseRes;
 
           if (!parseRes || !parseRes.classSheetsFound || parseRes.classSheetsFound.length === 0) {
-            alert("No recognized class sheets found in workbook. Expected sheets named 6, 7, 8, 9, or 10.");
+            alert("No recognized class sheets found in workbook. Expected sheets named Nursery, LKG, UKG or 1 to 10, with exam rows in them.");
             dropzone.style.display = "block";
             loadingEl.style.display = "none";
             return;
@@ -337,12 +340,16 @@
     if (parseRes && parseRes.unrecognizedSheets && parseRes.unrecognizedSheets.length > 0) {
       html += `
         <div class="ex-wiz-warning" style="margin-top:10px;">
-          <b>Note:</b> The following sheet(s) did not match class names (6, 7, 8, 9, 10) and were ignored:
+          <b>Note:</b> The following sheet(s) did not match class names (Nursery, LKG, UKG, 1 to 10) and were ignored:
           <ul style="margin:4px 0 0;padding-left:18px;">
             ${parseRes.unrecognizedSheets.map(function (u) { return `<li>${esc(u.sheetName)}</li>`; }).join("")}
           </ul>
         </div>
       `;
+    }
+
+    if (parseRes && parseRes.emptyClassSheets && parseRes.emptyClassSheets.length > 0) {
+      html += `<div class="ex-wiz-warning" style="margin-top:10px;"><b>Note:</b> No exam rows were found in sheet(s): ${esc(parseRes.emptyClassSheets.join(", "))}</div>`;
     }
 
     stepClassSelect.innerHTML = html;
@@ -475,7 +482,7 @@
     IMPORT_STATE.selectedNew = {};
     recon.newRecords.forEach(function (item, i) {
       item._idx = i;
-      IMPORT_STATE.selectedNew[i] = true;
+      IMPORT_STATE.selectedNew[i] = !item.unsure; // a subject this class has never had is left for the user to tick
     });
 
     IMPORT_STATE.selectedChanged = {};
@@ -528,9 +535,19 @@
     if (recon.invalidRecords.length > 0) {
       html += '<div class="ex-wiz-error"><b>The following rows could not be parsed and will be skipped:</b><ul style="margin:4px 0 0;padding-left:18px;">';
       recon.invalidRecords.forEach(function (inv) {
-        html += '<li>' + esc((inv.errors || []).join('; ') || 'Invalid record') + '</li>';
+        html += '<li>' + (inv.grade ? '<b>' + esc(inv.grade) + '</b> · ' : '') + esc((inv.errors || []).join('; ') || 'Invalid record') + '</li>';
       });
       html += '</ul></div>';
+    }
+
+    // Day written in the sheet does not fit its date: usually a typing mistake in the date
+    var dayMismatches = recon.changedRecords.concat(recon.newRecords).filter(function (item) { return item.record.dayWarning; });
+    if (dayMismatches.length > 0) {
+      html += '<div class="ex-wiz-warning"><b>Please check these dates: the day in the sheet does not match the date.</b><ul style="margin:4px 0 0;padding-left:18px;">' +
+        dayMismatches.map(function (item) {
+          var r = item.record;
+          return '<li><b>' + esc(r.grade) + '</b> · ' + esc(r.examName) + ' · ' + esc(r.subject) + ': ' + esc(r.dayWarning) + '</li>';
+        }).join('') + '</ul></div>';
     }
 
     // 2. DISCREPANCY COMPARISON TABLE (Old DB vs New Uploaded Excel)
@@ -547,7 +564,7 @@
             </label>
           </div>
           <p style="margin:0 0 10px;font-size:12.5px;color:#64748b;">
-            The following existing examinations have date or marks differences between the database and the uploaded file. Check the items you want to update:
+            The following existing examinations have date or marks differences between the database and the uploaded file. Check the items you want to update. Syllabus is never changed${recon.changedRecords.some(function (i) { return i.dateOnly; }) ? ", and for Nursery to Class 5 only the date is set" : ""}.
           </p>
           <div class="ex-tablewrap">
             <table class="ex-diff-table">
@@ -571,8 +588,8 @@
         var rec = item.record;
         var ex = item.existing;
         var isDateDiff = String(ex.date || '').trim() !== String(rec.date || '').trim();
-        var isMarksDiff = (ex.marks != null && rec.marks != null && Number(ex.marks) !== Number(rec.marks));
-        var diffLabel = isDateDiff && isMarksDiff ? "Date & Marks mismatch" : (isDateDiff ? "Date mismatch" : "Marks mismatch");
+        var isMarksDiff = !item.dateOnly && (ex.marks != null && rec.marks != null && Number(ex.marks) !== Number(rec.marks));
+        var diffLabel = isDateDiff && isMarksDiff ? "Date & Marks mismatch" : (isDateDiff ? (ex.date ? "Date mismatch" : "Date to be added") : "Marks mismatch");
 
         html += `
           <tr>
@@ -588,7 +605,7 @@
               ${rec.day ? `<span style="font-size:11px;color:#166534;margin-left:4px;">(${esc(rec.day)})</span>` : ''}
             </td>
             <td>${ex.marks != null && ex.marks !== '' ? esc(ex.marks) : '-'}</td>
-            <td><b>${rec.marks != null && rec.marks !== '' ? esc(rec.marks) : '-'}</b></td>
+            <td>${item.dateOnly ? '<span style="color:#64748b;">No change</span>' : `<b>${rec.marks != null && rec.marks !== '' ? esc(rec.marks) : '-'}</b>`}</td>
             <td><span class="ex-status pdate" style="font-size:11px;">${esc(diffLabel)}</span></td>
           </tr>
         `;
@@ -616,7 +633,7 @@
               Newly Added Examinations — To Be Created (${recon.newRecords.length})
             </h4>
             <label style="font-size:12.5px;font-weight:600;color:#16a34a;cursor:pointer;">
-              <input type="checkbox" id="exWizToggleAllNew" checked> Select All New Exams
+              <input type="checkbox" id="exWizToggleAllNew" ${recon.newRecords.some(function (i) { return i.unsure; }) ? '' : 'checked'}> Select All New Exams
             </label>
           </div>
           <p style="margin:0 0 10px;font-size:12.5px;color:#64748b;">
@@ -643,13 +660,13 @@
         var rec = item.record;
         html += `
           <tr>
-            <td style="text-align:center;"><input type="checkbox" class="ex-new-chk" data-idx="${item._idx}" checked></td>
+            <td style="text-align:center;"><input type="checkbox" class="ex-new-chk" data-idx="${item._idx}" ${item.unsure ? '' : 'checked'}></td>
             <td><b>${esc(rec.grade)}</b></td>
             <td>
               <span class="ex-new-badge">NEW EXAM</span>
               <b>${esc(rec.examName)}</b>
             </td>
-            <td>${esc(rec.subject)}</td>
+            <td>${esc(rec.subject)}${item.unsure ? '<div style="font-size:11px;color:#b45309;">' + esc(rec.grade) + ' has no exams in this subject. Check the spelling, or tick to add it.</div>' : ''}</td>
             <td>${esc(rec.date || "Unscheduled")}</td>
             <td>${esc(rec.day || "-")}</td>
             <td><b>${esc(rec.marks != null ? rec.marks : "-")}</b></td>
@@ -706,7 +723,7 @@
             <td>${esc(rec.subject)}</td>
             <td>${esc(rec.date || "Unscheduled")}</td>
             <td>${esc(rec.day || "-")}</td>
-            <td>${esc(rec.marks != null ? rec.marks : "-")}</td>
+            <td>${esc(item.dateOnly ? item.existing.marks : (rec.marks != null ? rec.marks : "-"))}</td>
             <td><span class="ex-status sched">Already Up to Date</span></td>
           </tr>
         `;
@@ -823,13 +840,19 @@
     var updatePromise = Promise.resolve({ success: true, saved: 0 });
     if (approvedChanged.length > 0) {
       var updates = approvedChanged.map(function (item) {
+        if (item.dateOnly) return { rowId: item.rowId, date: item.record.date };
         return {
           rowId: item.rowId,
           date: item.record.date || "",
           marks: item.record.marks != null ? String(item.record.marks) : ""
         };
       });
-      updatePromise = P.api("examBulkSaveSchedule", [updates]);
+      // The server saves one exam at a time, so a full-school file goes in groups of 20 side by side.
+      var groups = [];
+      for (var g = 0; g < updates.length; g += 20) groups.push(updates.slice(g, g + 20));
+      updatePromise = Promise.all(groups.map(function (part) { return P.api("examBulkSaveSchedule", [part]); })).then(function (all) {
+        return { success: true, saved: all.reduce(function (n, r) { return n + ((r && r.saved) || 0); }, 0) };
+      });
     }
 
     // Step 2: Sequential / batched creation of new exams via createAdminExam
@@ -857,7 +880,8 @@
 
         var msg = "Import successful! Created " + createdCount + " new examination(s)";
         if (approvedChanged.length > 0) {
-          msg += " and updated " + savedUpdates + " discrepancy row(s).";
+          msg += " and updated " + savedUpdates + " existing examination(s).";
+          if (savedUpdates < approvedChanged.length) msg += " " + (approvedChanged.length - savedUpdates) + " could not be updated: please import the file again.";
         } else {
           msg += ".";
         }

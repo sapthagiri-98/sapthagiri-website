@@ -155,8 +155,31 @@
     // Social (canonical DB subject is "Social")
     if (/^(social[\s-]*studies|social[\s-]*science|social|soc)$/i.test(lower)) return "Social";
 
+    // Nursery to Class 5 subjects (canonical DB spellings: EVS, GK, CS, Colouring, Problem Solving)
+    var plain = lower.replace(/\./g, '').replace(/\s+/g, ' ').trim();
+    if (/^(evs|e v s|env(?:ironmental)?[\s-]*(?:studies|science|sci))$/.test(plain)) return "EVS";
+    if (/^(gk|g k|general[\s-]*knowledge)$/.test(plain)) return "GK";
+    if (/^(cs|c s|computers?|computers?[\s-]*(?:science|sci|studies|education))$/.test(plain)) return "CS";
+    if (/^(colou?ring|colou?rs?)$/.test(plain)) return "Colouring";
+    if (/^(problem[\s-]*solving|ps|p s)$/.test(plain)) return "Problem Solving";
+
     // Cleaned casing for any other recognized subject
     return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  // --- Nursery to Class 5 ---
+  // These classes write only FA 1-4 and SA 1-2 (marks entered directly, no class tests or averaging).
+  var PRIMARY_SUBJECTS = ["Telugu", "Hindi", "English", "Maths", "EVS", "GK", "CS", "Colouring", "Problem Solving"];
+  function isPrimaryClass(cls) {
+    return /^(Nursery|LKG|UKG|Grade [1-5])$/.test(normalizeClass(cls));
+  }
+  function isPrimaryExam(examName) {
+    return /^(Formative Assessment [1-4]|Summative Assessment [12])$/.test(examName || "");
+  }
+  // One paper written as "GK & CS" is two exams in the portal: both get the date. Only when every part is a known subject.
+  function splitPrimarySubjects(raw) {
+    var parts = String(raw == null ? "" : raw).split(/\s*(?:&|\+|\/|,|\band\b)\s*/i).filter(Boolean).map(normalizeSubject);
+    return parts.length > 1 && parts.every(function (p) { return PRIMARY_SUBJECTS.indexOf(p) !== -1; }) ? parts : null;
   }
 
   // --- Class / Grade Normalization ---
@@ -193,10 +216,17 @@
     var mPrim = s.match(/^(?:grade|class)?[- ]?([1-5])(?:st|nd|rd|th)?$/i);
     if (mPrim) return "Grade " + mPrim[1];
 
-    // Pre-primary
-    if (/^(nursery|pre[- ]?kg|prekg)$/i.test(s)) return "Nursery";
-    if (/^lkg$/i.test(s)) return "LKG";
-    if (/^ukg$/i.test(s)) return "UKG";
+    // Pre-primary: "Nursery", "NUR", "L.K.G", "LKG Class", "U K G"
+    var bare = s.toLowerCase().replace(/\b(class|grade|std|schedule)\b/g, '').replace(/[\s.\-_]/g, '');
+    if (/^(nursery|nur|nurs|prekg)$/.test(bare)) return "Nursery";
+    if (bare === "lkg") return "LKG";
+    if (bare === "ukg") return "UKG";
+
+    // Other ways of writing the number: "Class - 1", "1st Class", "Std 4", "Class III"
+    var num = bare.match(/^(\d{1,2})(?:st|nd|rd|th)?$/);
+    if (num && +num[1] >= 1 && +num[1] <= 10) return "Grade " + (+num[1]);
+    var roman = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"].indexOf(bare);
+    if (roman !== -1) return "Grade " + (roman + 1);
 
     return null; // Unrecognized
   }
@@ -240,7 +270,9 @@
     }
     // 3. String representation
     else {
-      var s = String(val).trim();
+      var s = String(val).trim().replace(/(\d)(?:st|nd|rd|th)\b/gi, '$1');
+      // Two-digit years are day-month-year here ("07.01.27"); the browser would read them as month-day.
+      s = s.replace(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})$/, '$1-$2-20$3');
       var isoMatch = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
       var dmyMatch = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
 
@@ -330,9 +362,11 @@
   }
 
   function columnsFromHeaders(rowHeaders) {
+    // A sheet without a marks column must not read another column (e.g. Date) as marks.
+    var marksTaken = ["exam", "date", "day", "subject", "classCol"].some(function (k) { return rowHeaders[k] === 1; });
     return {
       exam: rowHeaders.exam != null ? rowHeaders.exam : 0,
-      marks: rowHeaders.marks != null ? rowHeaders.marks : 1,
+      marks: rowHeaders.marks != null ? rowHeaders.marks : (marksTaken ? null : 1),
       date: rowHeaders.date != null ? rowHeaders.date : 2,
       day: rowHeaders.day != null ? rowHeaders.day : 3,
       subject: rowHeaders.subject != null ? rowHeaders.subject : 4,
@@ -375,6 +409,10 @@
     var records = [];
     var warnings = [];
 
+    var primary = isPrimaryClass(defaultClass);
+    // Cells merged downwards (one exam name or date for several subjects) hold their value only in the top cell.
+    var downMerges = (sheet['!merges'] || []).filter(function (m) { return m.s.c === m.e.c && m.e.r > m.s.r; });
+
     var activeColumns = headerInfo.columns;
     for (var r = startRow; r <= decoded.e.r; r++) {
       // A second header line further down (e.g. a Mid Term block under the class tests): switch to its column layout and skip it.
@@ -382,7 +420,9 @@
       if (hdr.foundCount >= 3) { activeColumns = columnsFromHeaders(hdr.rowHeaders); continue; }
       var getVal = function (colIdx) {
         if (colIdx == null) return null;
-        var addr = XLSX.utils.encode_cell({ r: r, c: colIdx });
+        var top = r;
+        downMerges.forEach(function (m) { if (m.s.c === colIdx && r > m.s.r && r <= m.e.r) top = m.s.r; });
+        var addr = XLSX.utils.encode_cell({ r: top, c: colIdx });
         var cell = sheet[addr];
         if (!cell) return null;
         return cell.v != null ? cell.v : cell.w;
@@ -407,12 +447,17 @@
       // 1. Exam Name
       var normExam = normalizeExamName(rawExam);
       if (!normExam) {
-        errors.push("Row " + rowNum + ": Unrecognized exam name '" + (rawExam || '') + "'. Supported: CT 1-8, FA 1-4, SA 1-2, Mid Term.");
+        errors.push("Row " + rowNum + ": Unrecognized exam name '" + (rawExam || '') + "'. Supported: " + (primary ? "FA 1-4 and SA 1-2." : "CT 1-8, FA 1-4, SA 1-2, Mid Term."));
+      } else if (primary && !isPrimaryExam(normExam)) {
+        errors.push("Row " + rowNum + ": " + normExam + " is not used for Nursery to Class 5 (only FA 1-4 and SA 1-2).");
       }
 
       // 2. Marks
       var marksNum = rawMarks != null && String(rawMarks).trim() !== "" ? Number(String(rawMarks).trim()) : null;
-      if (marksNum == null || isNaN(marksNum) || marksNum <= 0) {
+      if (primary) {
+        // The portal's own marks are kept for exams already there, so blank marks are fine here.
+        if (isNaN(marksNum) || marksNum <= 0) marksNum = null;
+      } else if (marksNum == null || isNaN(marksNum) || marksNum <= 0) {
         errors.push("Row " + rowNum + ": Invalid maximum marks '" + (rawMarks || '') + "'. Must be a positive number.");
       }
 
@@ -426,7 +471,9 @@
       } else {
         dateStr = parsedDate.dateStr;
         var dayCheck = validateWeekday(dateStr, dayStr);
+        var dayWarning = "";
         if (!dayCheck.match) {
+          dayWarning = dayCheck.error;
           warnings.push("Row " + rowNum + ": " + dayCheck.error);
         }
         dayStr = dayCheck.expected || dayStr;
@@ -449,7 +496,7 @@
         rawExam: rawExam,
         examName: normExam || String(rawExam || ""),
         bucket: examNameToBucket(normExam),
-        marks: marksNum != null ? marksNum : String(rawMarks || ""),
+        marks: marksNum != null ? marksNum : (primary ? "" : String(rawMarks || "")),
         date: dateStr,
         day: dayStr,
         rawSubject: rawSubj,
@@ -457,10 +504,22 @@
         grade: normCls,
         isValid: errors.length === 0,
         errors: errors,
+        dayWarning: dayWarning || "",
         warnings: warnings
       };
 
-      records.push(record);
+      var papers = primary ? splitPrimarySubjects(rawSubj) : null;
+      if (papers) {
+        papers.forEach(function (sub) {
+          var one = {};
+          Object.keys(record).forEach(function (k) { one[k] = record[k]; });
+          one.subject = sub;
+          one.marks = ""; // the sheet's marks are for the whole paper
+          records.push(one);
+        });
+      } else {
+        records.push(record);
+      }
     }
 
     return {
@@ -482,6 +541,7 @@
     var allWarnings = [];
     var classSheetsFound = [];
     var unrecognizedSheets = [];
+    var emptyClassSheets = [];
 
     sheetNames.forEach(function (name) {
       var s = String(name).trim();
@@ -494,7 +554,7 @@
         if (!isScratch) {
           unrecognizedSheets.push({
             sheetName: s,
-            error: "Sheet '" + s + "' does not match any recognized class (expected: 6, 7, 8, 9, 10)."
+            error: "Sheet '" + s + "' does not match any recognized class (expected: Nursery, LKG, UKG, 1 to 10)."
           });
         }
         return;
@@ -516,6 +576,8 @@
         });
         allRecords = allRecords.concat(res.records);
         allWarnings = allWarnings.concat(res.warnings || []);
+      } else {
+        emptyClassSheets.push(s);
       }
     });
 
@@ -524,6 +586,7 @@
       records: allRecords,
       classSheetsFound: classSheetsFound,
       unrecognizedSheets: unrecognizedSheets,
+      emptyClassSheets: emptyClassSheets,
       warnings: allWarnings
     };
   }
@@ -534,6 +597,7 @@
 
     // Index existing DB rows by class | examName | subject
     var dbMap = {};
+    var classSubjects = {}; // subjects each class already has exams in
     existingDbRows.forEach(function (row) {
       var cls = normalizeClass(row.gradeLabel || row.grade);
       var en = normalizeExamName(row.examName) || String(row.examName || "").trim();
@@ -542,12 +606,14 @@
 
       // Store by normalized key
       dbMap[key] = row;
+      (classSubjects[cls] = classSubjects[cls] || {})[sub.toLowerCase()] = true;
     });
 
     var newRecords = [];
     var changedRecords = [];
     var unchangedRecords = [];
     var invalidRecords = [];
+    var seenPrimary = {};
 
     parsedRecords.forEach(function (rec) {
       if (!rec.isValid) {
@@ -561,6 +627,47 @@
       var key = (cls + "|" + en + "|" + sub).toLowerCase();
 
       var existing = dbMap[key];
+
+      if (isPrimaryClass(cls)) {
+        var refuse = function (why) {
+          rec.isValid = false;
+          rec.errors = (rec.errors || []).concat("Row " + rec.rowNum + ": " + why);
+          invalidRecords.push(rec);
+        };
+        var label = en + " · " + sub;
+        // The same exam written twice: harmless with the same date, otherwise nobody can tell which date is right.
+        if (seenPrimary[key]) {
+          if (seenPrimary[key] !== rec.date) refuse(label + " is already in this sheet with another date (" + seenPrimary[key] + "). The first one is used.");
+          else refuse(label + " is repeated with the same date.");
+          return;
+        }
+        seenPrimary[key] = rec.date;
+
+        if (existing) {
+          // Exam already in the portal: only its date is set. Marks and syllabus stay exactly as they are.
+          var oldDate = String(existing.date || "").trim();
+          var out = { rowId: existing.rowId, existing: existing, record: rec, dateOnly: true };
+          if (oldDate !== rec.date) {
+            out.type = "CHANGED";
+            out.diffs = [{ field: "Date", existingValue: oldDate || "Unscheduled", uploadedValue: rec.date }];
+            changedRecords.push(out);
+          } else {
+            out.type = "UNCHANGED";
+            unchangedRecords.push(out);
+          }
+          return;
+        }
+        if (rec.marks === "" || rec.marks == null) {
+          refuse(label + " is not in the portal yet, so it needs maximum marks to be added.");
+          return;
+        }
+        newRecords.push({
+          type: "NEW",
+          record: rec,
+          unsure: !!classSubjects[cls] && !classSubjects[cls][sub.toLowerCase()]
+        });
+        return;
+      }
 
       if (!existing) {
         // 1. New Examination
@@ -678,6 +785,7 @@
     examNameToBucket: examNameToBucket,
     normalizeSubject: normalizeSubject,
     normalizeClass: normalizeClass,
+    isPrimaryClass: isPrimaryClass,
     classFromSheetName: classFromSheetName,
     gradeNumber: gradeNumber,
     parseExcelDate: parseExcelDate,
