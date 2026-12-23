@@ -672,6 +672,7 @@
             '<option value="locks">🔒 Locks</option>' +
             '<option value="reports">📊 Reports</option>' +
             '<option value="holistic">🌟 Holistic</option>' +
+            '<option value="halltickets">🎫 Hall Tickets</option>' +
           '</select>' +
         '</div>' +
         '<div class="ex-tabs" id="exTabs">' +
@@ -680,12 +681,14 @@
           '<button data-t="marks"><i class="material-icons">edit_note</i> Marks Entry</button>' +
           '<button data-t="locks"><i class="material-icons">lock</i> Locks</button>' +
           '<button data-t="reports"><i class="material-icons">description</i> Reports</button><button data-t="holistic"><i class="material-icons">emoji_people</i> Holistic</button>' +
+          '<button data-t="halltickets"><i class="material-icons">confirmation_number</i> Hall Tickets</button>' +
         '</div>' +
         '<div id="exPaneOverview">' + overviewPane() + '</div>' +
         '<div id="exPaneSchedule" style="display:none;"></div>' +
         '<div id="exPaneMarks" style="display:none;"></div>' +
         '<div id="exPaneLocks" style="display:none;"></div>' +
         '<div id="exPaneReports" style="display:none;"></div><div id="exPaneHolistic" style="display:none;"></div>' +
+        '<div id="exPaneHalltickets" style="display:none;"></div>' +
         '</div>' + formModal() + dayModal() + pickModal() + lockManagerModal();
     }
     var rawUpcomingItems = [];
@@ -781,7 +784,7 @@
     }
     function switchTab(t) {
       st.tab = t;
-      ["overview", "schedule", "marks", "locks", "reports", "holistic"].forEach(function (x) { $("exPane" + cap(x)).style.display = (x === t) ? "block" : "none"; });
+      ["overview", "schedule", "marks", "locks", "reports", "holistic", "halltickets"].forEach(function (x) { $("exPane" + cap(x)).style.display = (x === t) ? "block" : "none"; });
       Array.prototype.forEach.call($("exTabs").querySelectorAll("button"), function (b) { b.classList.toggle("active", b.getAttribute("data-t") === t); });
       var mobSelect = $("exMobTabSelect");
       if (mobSelect && mobSelect.value !== t) mobSelect.value = t;
@@ -793,6 +796,7 @@
         initReports();
       }
       else if (t === "holistic" && !st.holisticMounted) { st.holisticMounted = true; initAdminHolistic(); }
+      else if (t === "halltickets" && !st.hallTicketsMounted) { st.hallTicketsMounted = true; window.HallTickets.mount($("exPaneHalltickets"), { api: P.api, esc: esc, toast: toast }); }
     }
 
     /* ---------------- KPIs ---------------- */

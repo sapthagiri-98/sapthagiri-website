@@ -1438,3 +1438,22 @@
 .ex-donerow{display:flex;align-items:center;gap:10px;padding:7px 14px;border-top:1px solid var(--border);font-size:13px}
 .ex-donerow b{flex:1;min-width:0;color:var(--text-main)}.ex-donerow span{color:#475569;font-weight:600}.ex-donerow em{font-style:normal;color:#64748b;font-size:12px;min-width:44px;text-align:right}
 @media(max-width:520px){.ex-attlab{flex-basis:70px}.ex-donerow{flex-wrap:wrap;gap:2px 10px}}
+
+/* hall tickets */
+.ht-panel{background:#fff;border:1px solid var(--border);border-radius:18px;padding:22px 24px;margin-top:18px;box-shadow:var(--shadow-sm)}
+.ht-top{display:flex;gap:16px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.ht-top .ex-field{min-width:260px}
+.ht-sign{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ht-signbox{display:inline-flex;align-items:center;justify-content:center;min-width:150px;height:48px;padding:4px 12px;border:1px dashed var(--border);border-radius:10px;background:#fff;font-size:12.5px;color:var(--text-muted)}
+.ht-signbox img{max-height:40px;max-width:170px}
+.ht-classes{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:12px}
+.ht-class{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:#fff;cursor:pointer;margin:0;text-transform:none;letter-spacing:0}
+.ht-class.on{border-color:var(--maroon);background:#fdf6f6}
+.ht-class.off{opacity:.55;cursor:not-allowed}
+.ht-class input{width:18px;height:18px;margin:1px 0 0;flex:0 0 auto;accent-color:var(--maroon)}
+.ht-class b{display:block;font-size:14px;color:var(--text-main)}
+.ht-class small{display:block;font-size:12px;color:var(--text-muted);font-weight:500;margin-top:2px}
+.ht-class small.ht-miss{color:#b45309;font-weight:700}
+.ht-sum{margin-top:14px;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:#f8fafc;font-size:13.5px}
+.ht-line+.ht-line{margin-top:4px}.ht-line.warn{color:#b45309;font-weight:700}
+.ht-tips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
