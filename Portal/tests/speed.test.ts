@@ -43,6 +43,16 @@ describe('staff Examinations page', () => {
     expect(document.querySelectorAll('#exPendingBanner .ex-attchip.mk')).toHaveLength(1); expect(document.querySelector('#exPendingBanner .ex-attchip.mk')!.textContent).toContain('Maths')
     expect(document.querySelectorAll('#exPendingBanner .ex-attchip.syl').length).toBeGreaterThan(0); expect(document.querySelectorAll('#exCalGrid .ex-calnum').length).toBeGreaterThan(27)
   })
+  it('lists only exams with a date; those without are behind a button and still open the lesson picker', async () => {
+    const ex = (rowId: number, date: string, examName: string) => ({ rowId, examName, grade: '1', subject: 'Telugu', date, hasSyllabus: false, lessons: [] })
+    let assigned: any[] = [ex(1, '2099-01-06', 'Formative Assessment 3'), ex(2, '', 'Formative Assessment 4'), ex(3, '', 'Summative Assessment 2')]
+    const start = async () => { reply = (fn, a) => fn === 'getTeacherExamsHome' ? { ...teacherHandle(fn, a), assigned } : teacherHandle(fn, a) ?? homeHandle(fn, a) ?? null; await bootPortal('Teacher', EXAM); await settle() }
+    const chips = () => [...document.querySelectorAll('#exPendingBanner .ex-attchip.syl small')].map((x) => x.textContent), btn = () => document.getElementById('exUndatedBtn')!
+    await start(); expect(chips()).toEqual(['6 Jan']); expect(document.querySelector('#exPendingBanner .ex-attlab i')!.textContent).toBe('1'); expect(btn().textContent).toContain('Show 2 without a date')
+    btn().click(); expect(chips()).toEqual(['6 Jan', 'FA-4', 'SA-2']); (document.querySelector('[data-syl="2"]') as HTMLElement).click(); expect(calls).toContain('getSyllabusMasterLessons')
+    btn().click(); expect(chips()).toEqual(['6 Jan'])
+    assigned = assigned.slice(1); await start(); expect(chips()).toEqual([]); expect(document.querySelector('#exPendingBanner')!.textContent).toContain('Added for all exams with a date')
+  })
   it('a failed load shows the error, never "all caught up" and never an endless "Checking"', async () => {
     reply = (fn) => { if (fn === 'getTeacherExamsHome') throw new Error('No connection'); return null }
     await bootPortal('Teacher', EXAM); await settle()

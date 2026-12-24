@@ -3841,17 +3841,23 @@
     /* "Needs your action": short, clickable chips. Syllabus chip opens the lesson picker; marks chip opens Marks Entry on that assessment. */
     function renderAttention() {
       var box = $("exPendingBanner"); if (!box) return;
-      var syn = st.synPending || [], synLoading = st.synPending === undefined, marks = st.marksPending, mk = "";
-      var synHtml = synLoading ? '<span class="ex-attload">Checking\u2026</span>' : syn.length ? syn.map(function (e) {
-        return '<button type="button" class="ex-attchip syl" data-syl="' + e.rowId + '" title="Add syllabus: ' + esc(e.examName) + '"><i class="material-icons">library_books</i><b>' + esc(e.gradeLabel || e.grade) + '</b> ' + esc(e.subject) + '<small>' + esc(e.date ? shortDate(e.date) : "no date") + '</small></button>'; }).join("") : '<span class="ex-attok"><i class="material-icons">check_circle</i>All added</span>';
+      var allSyn = st.synPending || [], synLoading = st.synPending === undefined, marks = st.marksPending, mk = "";
+      /* only exams that already have a date need the teacher now; the rest stay behind a "without a date" button */
+      var syn = allSyn.filter(function (e) { return !!e.date; }), undated = allSyn.filter(function (e) { return !e.date; });
+      var synChip = function (e) {
+        return '<button type="button" class="ex-attchip syl" data-syl="' + e.rowId + '" title="Add syllabus: ' + esc(e.examName) + '"><i class="material-icons">library_books</i><b>' + esc(e.gradeLabel || e.grade) + '</b> ' + esc(e.subject) + '<small>' + esc(e.date ? shortDate(e.date) : examBucketForName(e.examName) || e.examName) + '</small></button>'; };
+      var synHtml = synLoading ? '<span class="ex-attload">Checking\u2026</span>' : syn.length ? syn.map(synChip).join("") : '<span class="ex-attok"><i class="material-icons">check_circle</i>' + (undated.length ? "Added for all exams with a date" : "All added") + '</span>';
+      if (undated.length) synHtml += '<button type="button" class="ex-attmore" id="exUndatedBtn" aria-expanded="' + !!st.showUndated + '"><i class="material-icons">' + (st.showUndated ? "expand_less" : "expand_more") + '</i>' + (st.showUndated ? "Hide" : "Show") + ' ' + undated.length + ' without a date</button>' +
+        (st.showUndated ? undated.map(synChip).join("") : "");
       if (marks === undefined) mk = '<span class="ex-attload">Checking\u2026</span>';
       else if (marks === null) mk = '<span class="ex-attload">Couldn\u2019t check marks</span>';
       else mk = marks.length ? marks.map(function (m, i) {
         return '<button type="button" class="ex-attchip mk" data-mk="' + i + '" title="Enter marks"><i class="material-icons">edit_note</i><b>' + esc(m.className) + '</b> ' + esc(m.subject) + '<small>' + esc(m.bucket) + '</small></button>'; }).join("") : '<span class="ex-attok"><i class="material-icons">check_circle</i>All entered</span>';
-      if (!synLoading && !syn.length && marks && !marks.length) { box.style.display = "block"; box.innerHTML = '<div class="ex-att ok"><i class="material-icons">task_alt</i>You\u2019re all caught up \u2014 syllabus added and marks entered.</div>'; return; }
+      if (!synLoading && !allSyn.length && marks && !marks.length) { box.style.display = "block"; box.innerHTML = '<div class="ex-att ok"><i class="material-icons">task_alt</i>You\u2019re all caught up \u2014 syllabus added and marks entered.</div>'; return; }
       box.style.display = "block";
       box.innerHTML = '<div class="ex-att"><div class="ex-attrow"><span class="ex-attlab">Syllabus' + (syn.length ? ' <i>' + syn.length + '</i>' : '') + '</span><div class="ex-attchips">' + synHtml + '</div></div>' +
         '<div class="ex-attrow"><span class="ex-attlab">Marks' + (marks && marks.length ? ' <i>' + marks.length + '</i>' : '') + '</span><div class="ex-attchips">' + mk + '</div></div></div>';
+      if ($("exUndatedBtn")) $("exUndatedBtn").addEventListener("click", function () { st.showUndated = !st.showUndated; renderAttention(); $("exUndatedBtn").focus(); });
       Array.prototype.forEach.call(box.querySelectorAll("[data-syl]"), function (b) { b.addEventListener("click", function () { openSyllabusFor(+b.getAttribute("data-syl")); }); });
       Array.prototype.forEach.call(box.querySelectorAll("[data-mk]"), function (b) { b.addEventListener("click", function () { openMarksFor(marks[+b.getAttribute("data-mk")]); }); });
     }
