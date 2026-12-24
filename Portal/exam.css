@@ -1459,3 +1459,26 @@
 .ht-away label{display:flex;gap:10px;align-items:flex-start;margin:0;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13.5px;font-weight:500;color:var(--text-main)}
 .ht-away input{width:18px;height:18px;margin:1px 0 0;flex:0 0 auto;accent-color:var(--maroon)}
 .ht-away small{display:block;font-size:12px;color:var(--text-muted);margin-top:2px}
+
+/* exams of one day: the list scrolls inside the window */
+.ex-dayscroll{overflow-y:auto;flex:1 1 auto;min-height:0;padding-right:6px;-webkit-overflow-scrolling:touch}
+/* month chooser */
+.ex-mnav{position:relative;display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:4px;box-shadow:var(--shadow-sm)}
+.ex-mbtn,.ex-mlabel{border:0;background:none;border-radius:9px;min-height:40px;cursor:pointer;color:var(--maroon);display:inline-flex;align-items:center;justify-content:center;font:inherit}
+.ex-mbtn{width:40px}.ex-mlabel{padding:0 6px 0 12px;font-size:14.5px;font-weight:700;color:var(--text-main);min-width:118px}
+.ex-mbtn:hover,.ex-mlabel:hover,.ex-mgrid button:hover,.ex-mthis:hover{background:var(--primary-light)}
+.ex-mpanel{position:absolute;right:0;top:calc(100% + 6px);z-index:60;width:264px;max-width:calc(100vw - 48px);background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-lg);padding:10px}
+@media(max-width:900px){.ex-mpanel{right:auto;left:0}}
+.ex-mpanel[hidden]{display:none}.ex-myear{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:15px}
+.ex-mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.ex-mgrid button,.ex-mthis{border:0;background:none;border-radius:9px;min-height:40px;font:inherit;font-size:13.5px;font-weight:600;color:var(--text-main);cursor:pointer}
+.ex-mgrid button.now{color:var(--maroon);box-shadow:inset 0 0 0 1px var(--maroon)}.ex-mgrid button.on{background:var(--maroon);color:#fff}
+.ex-mthis{width:100%;margin-top:6px;color:var(--maroon)}
+/* syllabus in the schedule list */
+.ex-table td.sch-syl,.ex-table th.sylh{text-align:left;white-space:normal;min-width:170px}
+.ex-table td.sch-exam{white-space:normal;min-width:110px}
+.ex-sylcell{display:flex;align-items:flex-start;gap:6px;width:100%;border:0;background:none;border-radius:8px;padding:6px 8px;font:inherit;font-size:12.5px;line-height:1.4;color:var(--text-main);text-align:left;cursor:pointer}
+.ex-sylcell:hover{background:var(--primary-light)}.ex-sylcell span{flex:1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.ex-sylcell i{font-size:16px;color:var(--maroon)}.ex-sylcell.none{color:#b45309;font-weight:700}
+.ex-syltext{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:10px;padding:12px;font:inherit;font-size:14px;line-height:1.5;resize:vertical;min-height:140px}
+

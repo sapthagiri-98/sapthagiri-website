@@ -55,6 +55,47 @@
   function overFlag(el, max) { var over = el.value !== "" && Number(el.value) > Number(max); el.classList.toggle("over", over); var row = el.closest(".ex-entryrow"); if (row) row.classList.toggle("over", over); }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function dayName(v) { if (!v) return ""; var p = v.split("-"); var d = new Date(+p[0], +p[1] - 1, +p[2]); return isNaN(d.getTime()) ? "" : ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()]; }
+  /* Month chooser: arrows for the next/previous month, tap the name for a 12-month grid. The value lives in a hidden input. */
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function monthNavHtml(id) {
+    return '<div class="ex-mnav" data-mnav="' + id + '"><input type="hidden" id="' + id + '">' +
+      '<button type="button" class="ex-mbtn" data-mstep="-1" aria-label="Previous month"><i class="material-icons">chevron_left</i></button>' +
+      '<button type="button" class="ex-mlabel" aria-haspopup="true" aria-expanded="false"><span></span><i class="material-icons">arrow_drop_down</i></button>' +
+      '<button type="button" class="ex-mbtn" data-mstep="1" aria-label="Next month"><i class="material-icons">chevron_right</i></button>' +
+      '<div class="ex-mpanel" hidden></div></div>';
+  }
+  function syncMonthNav(id) {
+    var inp = $(id); if (!inp || !inp.value) return;
+    var p = inp.value.split("-");
+    inp.parentNode.querySelector(".ex-mlabel span").textContent = MONTHS[+p[1] - 1] + " " + p[0];
+  }
+  function wireMonthNav(id, onPick) {
+    var inp = $(id), nav = inp.parentNode, panel = nav.querySelector(".ex-mpanel"), label = nav.querySelector(".ex-mlabel"), year = 0;
+    function close() { panel.hidden = true; label.setAttribute("aria-expanded", "false"); }
+    function pick(v) { close(); if (v === inp.value) return; inp.value = v; syncMonthNav(id); onPick(v); }
+    function draw() {
+      var now = P.thisMonth();
+      panel.innerHTML = '<div class="ex-myear"><button type="button" class="ex-mbtn" data-y="-1" aria-label="Previous year"><i class="material-icons">chevron_left</i></button><b>' + year + '</b>' +
+        '<button type="button" class="ex-mbtn" data-y="1" aria-label="Next year"><i class="material-icons">chevron_right</i></button></div><div class="ex-mgrid">' +
+        MONTHS.map(function (m, i) { var v = year + "-" + String(i + 1).padStart(2, "0"); return '<button type="button" data-m="' + v + '" class="' + (v === inp.value ? "on" : "") + (v === now ? " now" : "") + '">' + m + "</button>"; }).join("") +
+        '</div><button type="button" class="ex-mthis" data-m="' + now + '">This month</button>';
+    }
+    nav.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      if (b.hasAttribute("data-mstep")) { var p = inp.value.split("-"), d = new Date(+p[0], +p[1] - 1 + +b.getAttribute("data-mstep"), 1); pick(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")); }
+      else if (b.hasAttribute("data-y")) { year += +b.getAttribute("data-y"); var dir = b.getAttribute("data-y"); draw(); panel.querySelector('[data-y="' + dir + '"]').focus(); }
+      else if (b.hasAttribute("data-m")) pick(b.getAttribute("data-m"));
+      else if (panel.hidden) { year = +inp.value.split("-")[0]; draw(); panel.hidden = false; label.setAttribute("aria-expanded", "true"); }
+      else close();
+    });
+    document.addEventListener("click", function (e) { if (!e.composedPath().includes(nav)) close(); });
+    nav.addEventListener("keydown", function (e) { if (e.key === "Escape") { close(); label.focus(); } });
+    syncMonthNav(id);
+  }
+
+  function sylText(r) { return String((r && (r.lessonsRaw || r.syllabus)) || "").trim(); }
+  function sylList(t) { return String(t || "").split(";").map(function (x) { return x.trim(); }).filter(Boolean); }
+
   function statusPill(s) {
     if (s === "SCHEDULED") return '<span class="ex-status sched">Scheduled</span>';
     if (s === "PENDING_DATE") return '<span class="ex-status pdate">Needs date</span>';
@@ -689,7 +730,7 @@
         '<div id="exPaneLocks" style="display:none;"></div>' +
         '<div id="exPaneReports" style="display:none;"></div><div id="exPaneHolistic" style="display:none;"></div>' +
         '<div id="exPaneHalltickets" style="display:none;"></div>' +
-        '</div>' + formModal() + dayModal() + pickModal() + lockManagerModal();
+        '</div>' + formModal() + sylModal() + dayModal() + pickModal() + lockManagerModal();
     }
     var rawUpcomingItems = [];
     var mobProgClasses = [], mobProgBuckets = [], mobProgClassData = null, mobProgSelectedStudent = null;
@@ -698,7 +739,7 @@
     function overviewPane() {
       return '<div class="ex-desktop-overview">' +
         '<div class="ex-caltoolbar"><h3 id="exCalLabel">—</h3>' +
-          '<div class="smart-selector" style="max-width:220px;"><div class="ss-icon"><i class="material-icons">calendar_month</i></div><div class="ss-body"><div class="ss-label">Month</div><input type="month" id="exCalMonth"></div></div></div>' +
+          monthNavHtml("exCalMonth") + '</div>' +
         '</div>' +
         '<div class="cal-head"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>' +
         '<div class="cal-grid" id="exCalGrid" style="gap:6px;"></div>' +
@@ -746,7 +787,7 @@
       '</button>' +
       '<div id="exCalGridWrap" class="ex-cal-grid-wrap">' +
         '<div class="ex-caltoolbar"><h3 id="exCalLabelMob">—</h3>' +
-          '<div class="smart-selector" style="max-width:220px;"><div class="ss-icon"><i class="material-icons">calendar_month</i></div><div class="ss-body"><div class="ss-label">Month</div><input type="month" id="exCalMonthMob"></div></div></div>' +
+          monthNavHtml("exCalMonthMob") + '</div>' +
         '<div class="cal-head"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>' +
         '<div class="cal-grid" id="exCalGridMob" style="gap:6px;"></div>' +
       '</div>' +
@@ -814,12 +855,12 @@
     /* ---------------- overview calendar ---------------- */
     function initCalendar() {
       $("exCalMonth").value = P.thisMonth();
-      $("exCalMonth").addEventListener("change", loadCalendar);
+      wireMonthNav("exCalMonth", loadCalendar);
       // Mobile calendar
       var mobCalMonth = $("exCalMonthMob");
       if (mobCalMonth) {
         mobCalMonth.value = P.thisMonth();
-        mobCalMonth.addEventListener("change", loadCalendar);
+        wireMonthNav("exCalMonthMob", function (v) { $("exCalMonth").value = v; syncMonthNav("exCalMonth"); loadCalendar(); });
       }
       var toggleBtn = $("exMobCalToggle");
       if (toggleBtn) {
@@ -843,17 +884,19 @@
       if (mobLabel) mobLabel.textContent = new Date(yy, mm - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
       // Keep mobile month picker in sync
       var mobMonth = $("exCalMonthMob");
-      if (mobMonth && mobMonth.value !== m) mobMonth.value = m;
+      if (mobMonth && mobMonth.value !== m) { mobMonth.value = m; syncMonthNav("exCalMonthMob"); }
       $("exCalGrid").innerHTML = '<div class="ex-loading" style="grid-column:span 7;"><i class="material-icons">sync</i></div>';
       var mobGrid = $("exCalGridMob");
       if (mobGrid) mobGrid.innerHTML = '<div class="ex-loading" style="grid-column:span 7;"><i class="material-icons">sync</i></div>';
       P.api("getAdminExamCalendarPayload", [m], { overlay: false }).then(function (pl) {
+        if ($("exCalMonth").value !== m) return; // another month was chosen meanwhile
         var events = (pl && pl.events) || {};
         renderCal(events, yy, mm);
         // Also render to mobile grid
         var mobGrid = $("exCalGridMob");
         if (mobGrid) renderCal(events, yy, mm, mobGrid);
       }).catch(function (e) {
+        if ($("exCalMonth").value !== m) return;
         $("exCalGrid").innerHTML = '<div class="ex-empty" style="grid-column:span 7;"><i class="material-icons">error_outline</i>' + esc(e.message || e) + "</div>";
         var mobGrid = $("exCalGridMob");
         if (mobGrid) mobGrid.innerHTML = '<div class="ex-empty" style="grid-column:span 7;"><i class="material-icons">error_outline</i>' + esc(e.message || e) + "</div>";
@@ -1881,12 +1924,8 @@
       });
     }
 
-    function renderSchedule(rows, examName, className) {
-      var body = $("exSchBody");
+    function renderReadiness(rows, examName) {
       var readinessHost = $("exSchReadiness");
-
-      // Render Smart Lock Banner for Schedule
-      renderLockBanner(rows, examName, className);
 
       // Update Examination Readiness Summary
       if (readinessHost) {
@@ -1895,7 +1934,7 @@
           var submittedCount = 0;
           var pendingCount = 0;
           rows.forEach(function (r) {
-            var hasSyl = (r.status === "SCHEDULED") || (r.lessonsRaw && r.lessonsRaw.trim().length > 0);
+            var hasSyl = !!sylText(r);
             if (hasSyl) submittedCount++;
             else pendingCount++;
           });
@@ -1913,6 +1952,13 @@
           readinessHost.style.display = "none";
         }
       }
+    }
+    function renderSchedule(rows, examName, className) {
+      var body = $("exSchBody");
+
+      // Render Smart Lock Banner for Schedule
+      renderLockBanner(rows, examName, className);
+      renderReadiness(rows, examName);
 
       if (!rows.length) { body.innerHTML = '<div class="ex-empty"><i class="material-icons">event_busy</i>No exams match this filter. Create exams with “New Exam”, then schedule them here.</div>'; return; }
 
@@ -1944,8 +1990,8 @@
                   '</div>' +
                   statusPill(r.status) +
                 '</div>' +
-                (r.lessonsRaw ? ('<div class="ex-mob-sch-syl"><b>Portions:</b> ' + esc(r.lessonsRaw) + '</div>') : '') +
-                (!P.isMobileAdmin(session) ? ('<div style="display:flex;justify-content:flex-end;margin-top:8px;"><button type="button" class="ex-abtn" data-edit-sch="' + r.rowId + '"><i class="material-icons">edit</i> Edit</button></div>') : '') +
+                (sylText(r) ? ('<div class="ex-mob-sch-syl"><b>Portions:</b> ' + esc(sylText(r)) + '</div>') : '') +
+                (!P.isMobileAdmin(session) ? ('<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;"><button type="button" class="ex-abtn" data-syl-row="' + r.rowId + '"><i class="material-icons">library_books</i> Syllabus</button><button type="button" class="ex-abtn" data-edit-sch="' + r.rowId + '"><i class="material-icons">edit</i> Edit</button></div>') : '') +
               '</div>';
           });
           htmlMob += '</div>';
@@ -1957,6 +2003,7 @@
             openEdit(+b.getAttribute("data-edit-sch"));
           });
         });
+        wireSylButtons(body);
         return;
       }
 
@@ -1970,15 +2017,16 @@
         '<span class="ex-note">' + rows.length + " row" + (rows.length > 1 ? "s" : "") + (examName ? " · " + esc(examName) : "") + (className ? " · " + esc(className) : "") + "</span></div>";
       html += '<div class="ex-tablewrap"><table class="ex-table"><thead><tr>' +
         (showClass ? '<th class="name">Class</th>' : "") + '<th class="name">Subject</th>' + (examName ? "" : "<th>Exam</th>") +
-        "<th>Date</th><th>Day</th><th>Max</th><th>Status</th></tr></thead><tbody>";
+        "<th>Date</th><th>Day</th><th>Max</th><th class='sylh'>Syllabus</th><th>Status</th></tr></thead><tbody>";
       rows.forEach(function (r) {
         html += '<tr data-row="' + r.rowId + '" data-odate="' + esc(r.date || "") + '" data-omax="' + esc(r.marks || "") + '">' +
           (showClass ? '<td class="name">' + esc(r.gradeLabel || r.grade) + "</td>" : "") +
-          '<td class="name">' + esc(r.subject || "-") + "</td>" + (examName ? "" : "<td>" + esc(r.examName) + "</td>") +
+          '<td class="name">' + esc(r.subject || "-") + "</td>" + (examName ? "" : "<td class='sch-exam'>" + esc(r.examName) + "</td>") +
           '<td><input class="ex-in date sch-date" type="date" value="' + esc(r.date || "") + '"></td>' +
           '<td class="sch-day" style="font-size:12px;color:var(--text-muted);">' + dayName(r.date) + "</td>" +
           '<td><input class="ex-in max sch-max" type="number" min="0" value="' + esc(r.marks || "") + '"></td>' +
-          "<td>" + statusPill(r.status) + "</td></tr>";
+          '<td class="sch-syl">' + sylCell(r) + "</td>" +
+          '<td class="sch-status">' + statusPill(r.status) + "</td></tr>";
       });
       html += "</tbody></table></div><div class='ex-actbar'><button class='btn btn-success' id='exSchSave' style='width:auto;padding:11px 18px;'><i class='material-icons' style='color:#fff;'>save</i> Save All</button><span class='ex-note'>Only changed rows are written. Blank date = unschedule.</span></div>";
       body.innerHTML = html;
@@ -1986,6 +2034,42 @@
       $("exBulkDateBtn").addEventListener("click", function () { var v = $("exBulkDate").value || ""; Array.prototype.forEach.call(body.querySelectorAll(".sch-date"), function (inp) { inp.value = v; inp.closest("tr").querySelector(".sch-day").textContent = dayName(v); }); });
       $("exBulkMaxBtn").addEventListener("click", function () { var v = $("exBulkMax").value || ""; Array.prototype.forEach.call(body.querySelectorAll(".sch-max"), function (inp) { inp.value = v; }); });
       $("exSchSave").addEventListener("click", saveSchedule);
+      wireSylButtons(body);
+    }
+
+    /* ---------------- syllabus from the schedule list ---------------- */
+    function sylCell(r) {
+      var t = sylText(r);
+      return '<button type="button" class="ex-sylcell' + (t ? "" : " none") + '" data-syl-row="' + r.rowId + '" title="' + esc(t || "Add syllabus") + '"><span>' + (t ? esc(t) : "Add syllabus") + '</span><i class="material-icons">' + (t ? "edit" : "add") + "</i></button>";
+    }
+    function wireSylButtons(host) {
+      Array.prototype.forEach.call(host.querySelectorAll("[data-syl-row]"), function (b) { b.addEventListener("click", function () { openSyllabus(b.getAttribute("data-syl-row")); }); });
+    }
+    function openSyllabus(rowId) {
+      var r = (st.lastScheduleRows || []).find(function (x) { return String(x.rowId) === String(rowId); }); if (!r) return;
+      st.sylRow = r;
+      $("exSylTitle").textContent = "Syllabus \u00B7 " + (r.gradeLabel || r.grade) + " " + r.subject;
+      $("exSylInfo").textContent = r.examName + (r.date ? " \u00B7 " + P.prettyDate(r.date) : " \u00B7 No date yet");
+      $("exSylText").value = sylText(r);
+      P.openModal("exSylModal");
+    }
+    /* Saves the syllabus of one exam only. The row is updated in place, so unsaved dates and marks in the table stay as typed. */
+    function saveSyllabus() {
+      var r = st.sylRow, t = $("exSylText").value.trim(); if (!r) return;
+      if (t === sylText(r)) { P.closeModal("exSylModal"); toast("No changes to save.", "ok"); return; }
+      if (!t && !confirm("Remove the syllabus of this exam?")) return;
+      var b = $("exSylSave"); b.disabled = true;
+      P.api("examBulkSaveSchedule", [[{ rowId: r.rowId, syllabus: t }]]).then(function (res) {
+        if (!res || !res.success || !res.saved) throw new Error((res && res.error) || "the syllabus was not saved");
+        r.syllabus = t; r.lessonsRaw = "";
+        if (r.date && r.date >= P.todayIso()) r.status = t ? "SCHEDULED" : "PENDING_SYLLABUS";
+        P.closeModal("exSylModal"); toast("Syllabus saved.", "ok"); loadKpis();
+        var tr = $("exSchBody").querySelector('tr[data-row="' + r.rowId + '"]');
+        if (tr) {
+          tr.querySelector(".sch-syl").innerHTML = sylCell(r); tr.querySelector(".sch-status").innerHTML = statusPill(r.status); wireSylButtons(tr);
+          renderReadiness(st.lastScheduleRows, $("exSchExam").value);
+        } else loadSchedule();
+      }).catch(function (e) { toast("Error: " + (e.message || e), "err"); }).finally(function () { b.disabled = false; });
     }
     function saveSchedule() {
       var updates = [];
@@ -2070,8 +2154,10 @@
         if (after) after();
       });
     }
-    function openPicker() {
-      var g = $("exfGrade").value, subj = $("exfSubject").value;
+    /* The lesson picker serves the exam form and the syllabus window; each has its own text box. */
+    function openPicker(e, row) {
+      st.pickFor = row || null;
+      var g = row ? row.grade : $("exfGrade").value, subj = row ? row.subject : $("exfSubject").value, curRow = row ? row.rowId : st.editingRow;
       if (!g || !subj) { toast("Choose class and subject first.", "err"); return; }
       $("exPickBody").innerHTML = '<div class="ex-loading"><i class="material-icons">sync</i></div>';
       P.openModal("exPickModal");
@@ -2102,12 +2188,12 @@
 
       fetchPromise.then(function (list) {
         if (!list || !list.length) { $("exPickBody").innerHTML = '<div class="ex-empty"><i class="material-icons">inbox</i>No lessons in Syllabus Master for this class/subject.</div>'; return; }
-        var sel = {}; st.pickLessons.forEach(function (x) { sel[x.toLowerCase()] = true; });
+        var sel = {}; sylList($(row ? "exSylText" : "exfSyl").value).forEach(function (x) { sel[x.toLowerCase()] = true; });
         var existingExams = st.lastScheduleRows || [];
         $("exPickBody").innerHTML = list.map(function (l, i) {
           var on = sel[l.name.toLowerCase()];
           var strand = l._strand ? ('<span class="ex-strand-badge ' + (l._strand === "Maths-1" ? "maths-1" : "maths-2") + '" style="margin-left:6px;font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;' + (l._strand === "Maths-1" ? "background:#dbeafe;color:#1e40af;" : "background:#fce7f3;color:#9d174d;") + '">' + esc(l._strand) + '</span>') : "";
-          var mappedExams = findExamsForLesson(l.name, existingExams, st.editingRow, g, subj);
+          var mappedExams = findExamsForLesson(l.name, existingExams, curRow, g, subj);
           var mappedTag = mappedExams.length ? ('<span class="ex-mapped-tag" title="Already mapped in: ' + esc(mappedExams.join(', ')) + '"><i class="material-icons">history_edu</i>' + esc(mappedExams.join(', ')) + '</span>') : '';
           return '<label class="ex-pickitem ' + (on ? "on" : "") + '" data-name="' + esc(l.name) + '"><input type="checkbox" ' + (on ? "checked" : "") + '><span class="no">' + esc(l.lessonNo || (i + 1)) + '</span><span class="nm">' + esc(l.name) + strand + mappedTag + '</span><span class="mo">' + esc(l.targetMonth || "") + "</span></label>";
         }).join("");
@@ -2120,7 +2206,17 @@
       var picked = [];
       Array.prototype.forEach.call($("exPickBody").querySelectorAll(".ex-pickitem"), function (l) { var c = l.querySelector("input"); if (c && c.checked) picked.push(l.getAttribute("data-name")); });
       if (!picked.length) { toast("Select at least one lesson.", "err"); return; }
-      st.pickLessons = picked; $("exfSyl").value = picked.join("; "); updatePickLabel(); P.closeModal("exPickModal");
+      var box = $(st.pickFor ? "exSylText" : "exfSyl"), listed = {}, on = {}, have = {};
+      Array.prototype.forEach.call($("exPickBody").querySelectorAll(".ex-pickitem"), function (l) { listed[l.getAttribute("data-name").trim().toLowerCase()] = true; });
+      picked.forEach(function (n) { on[n.trim().toLowerCase()] = true; });
+      /* page numbers and other typed notes are not in the lesson list: keep them, only the ticked lessons change */
+      var out = sylList(box.value).filter(function (x) { var k = x.toLowerCase(); return !listed[k] || on[k]; }), at = 0;
+      out.forEach(function (x, i) { var k = x.toLowerCase(); have[k] = true; if (listed[k]) at = i + 1; });
+      var add = picked.filter(function (n) { return !have[n.trim().toLowerCase()]; });
+      out.splice.apply(out, [at, 0].concat(add));
+      box.value = out.join("; ");
+      if (!st.pickFor) { st.pickLessons = out; updatePickLabel(); }
+      P.closeModal("exPickModal");
     }
     function updatePickLabel() { var n = st.pickLessons.length; $("exfPickLbl").textContent = n > 0 ? (n + " lesson" + (n > 1 ? "s" : "") + " picked") : "Pick lessons"; }
     function submitForm() {
@@ -3553,7 +3649,16 @@
     function dayModal() {
       return '<div class="modal-overlay" id="exDayModal"><div class="modal-content" style="max-width:600px;width:100%;">' +
         '<div class="modal-header-container"><h3 id="exDayTitle">Exams</h3><button class="modal-close-icon" data-close="exDayModal">&times;</button></div>' +
-        '<div id="exDayBody"></div></div></div>';
+        '<div id="exDayBody" class="ex-dayscroll"></div></div></div>';
+    }
+    function sylModal() {
+      return '<div class="modal-overlay" id="exSylModal"><div class="modal-content" style="max-width:600px;width:100%;overflow-y:auto;">' +
+        '<div class="modal-header-container"><h3 id="exSylTitle">Syllabus</h3><button class="modal-close-icon" data-close="exSylModal" aria-label="Close">&times;</button></div>' +
+        '<p id="exSylInfo" style="margin:0 0 12px;font-size:13px;color:var(--text-muted);"></p>' +
+        '<div style="margin-bottom:8px;"><button type="button" class="ex-abtn" id="exSylPick"><i class="material-icons" style="font-size:16px;">library_books</i> Pick lessons</button></div>' +
+        '<textarea id="exSylText" class="ex-syltext" rows="8" aria-label="Syllabus" placeholder="Pick lessons, or type here. Separate lessons with a semicolon ( ; )"></textarea>' +
+        '<div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end;"><button class="btn btn-secondary" data-close="exSylModal" style="width:auto;">Cancel</button>' +
+        '<button class="btn btn-success" id="exSylSave" style="width:auto;"><i class="material-icons" style="color:#fff;">save</i> Save Syllabus</button></div></div></div>';
     }
     function pickModal() {
       return '<div class="modal-overlay" id="exPickModal" style="z-index:1200;"><div class="modal-content" style="max-width:560px;width:100%;">' +
@@ -3609,7 +3714,9 @@
     $("exfNameSel").addEventListener("change", nameSelChanged);
     $("exfGrade").addEventListener("change", function () { gradeChanged(); });
     $("exfSubject").addEventListener("change", function () { if (!st.editingRow) { st.pickLessons = []; updatePickLabel(); } });
-    $("exfPickBtn").addEventListener("click", openPicker);
+    $("exfPickBtn").addEventListener("click", function () { openPicker(); });
+    $("exSylPick").addEventListener("click", function () { openPicker(null, st.sylRow); });
+    $("exSylSave").addEventListener("click", saveSyllabus);
     $("exfClearSyl").addEventListener("click", function () { st.pickLessons = []; $("exfSyl").value = ""; updatePickLabel(); });
     $("exPickApply").addEventListener("click", commitPicker);
     $("exFormSubmit").addEventListener("click", submitForm);
@@ -3639,7 +3746,7 @@
         '</div>' +
         '<div id="exPaneSchedule">' +
           '<div class="ex-caltoolbar"><h3 id="exCalLabel">—</h3>' +
-          '<div class="smart-selector" style="max-width:220px;"><div class="ss-icon"><i class="material-icons">calendar_month</i></div><div class="ss-body"><div class="ss-label">Month</div><input type="month" id="exCalMonth"></div></div></div>' +
+          monthNavHtml("exCalMonth") + '</div>' +
           '<div class="cal-head"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>' +
           '<div class="cal-grid" id="exCalGrid"></div>' +
           '<div id="exPending"></div>' +
@@ -3700,7 +3807,7 @@
     }
 
     /* ---------------- calendar ---------------- */
-    function initCalendar() { $("exCalMonth").value = P.thisMonth(); $("exCalMonth").addEventListener("change", loadCalendar); calendarLoading(); }
+    function initCalendar() { $("exCalMonth").value = P.thisMonth(); wireMonthNav("exCalMonth", loadCalendar); calendarLoading(); }
     function calendarLoading() {
       var p = $("exCalMonth").value.split("-");
       $("exCalLabel").textContent = new Date(+p[0], +p[1] - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
