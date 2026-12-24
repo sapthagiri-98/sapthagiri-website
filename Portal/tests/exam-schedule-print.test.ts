@@ -325,8 +325,12 @@ describe('ExamSchedulePrint Module', () => {
     expect(ExamSchedulePrint.getDayOfWeek('2026-07-08', '')).toBe('Wednesday');
     // 2026-11-02 was Monday
     expect(ExamSchedulePrint.getDayOfWeek('2026-11-02', '')).toBe('Monday');
-    // Explicit day preserved if provided
-    expect(ExamSchedulePrint.getDayOfWeek('2026-07-08', 'Wednesday')).toBe('Wednesday');
+    // A stale saved day never wins over the date
+    const rows = ['2027-01-07', '2027-01-08', ''].map((date, i) => ({ rowId: i, grade: 'LKG', examName: 'Formative Assessment 3', subject: ['English', 'EVS', 'Maths'][i], date, day: 'Saturday', marks: 50 }));
+    const html = ExamSchedulePrint.generatePrintDocumentHtml(ExamSchedulePrint.groupRowsForPrint(ExamSchedulePrint.filterScheduleRows(rows, { mode: 'bucket', assessment: 'Formative Assessment 3', classes: ['LKG'] })));
+    expect(html).toContain('Thursday');
+    expect(html).toContain('Friday');
+    expect(html).not.toContain('Saturday');
   });
 
   it('9. Scenario 8: Deduplicates duplicate schedule rows', () => {

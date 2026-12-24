@@ -180,6 +180,11 @@
       });
       return match ? match.rowId : null;
     }
+    // From the date itself: the saved day is not updated when a date is changed.
+    function dayName(iso) {
+      var p = iso.split("-");
+      return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(+p[0], +p[1] - 1, +p[2]).getDay()] || "";
+    }
     function openDay(ds) {
       var list = st.events[ds] || [];
       $("exDayTitle").textContent = "Exams on " + P.prettyDate(ds);
@@ -200,7 +205,7 @@
           : '<div class="ex-syl empty">Syllabus not yet added</div>';
 
         return '<div class="ex-card ' + (!hasSyl ? "psyl" : (e.completed ? "completed" : "sched")) + '">' +
-          '<div><div class="t">' + (i + 1) + ". " + esc(e.examName) + '</div><div class="meta"><span><i class="material-icons">groups</i>' + esc(e.grade) + "</span><span><i class='material-icons'>menu_book</i>" + esc(e.subject) + "</span>" + (e.dayName ? "<span><i class='material-icons'>today</i>" + esc(e.dayName) + "</span>" : "") + "</div></div>" +
+          '<div><div class="t">' + (i + 1) + ". " + esc(e.examName) + '</div><div class="meta"><span><i class="material-icons">groups</i>' + esc(e.grade) + "</span><span><i class='material-icons'>menu_book</i>" + esc(e.subject) + "</span>" + "<span><i class='material-icons'>today</i>" + dayName(ds) + "</span>" + "</div></div>" +
           '<div class="ex-cardacts">' + cta + "</div>" +
           syl + "</div>";
       }).join("");

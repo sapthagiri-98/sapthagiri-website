@@ -72,10 +72,8 @@
     return s;
   }
 
-  function getDayOfWeek(dateStr, explicitDay) {
-    if (explicitDay && String(explicitDay).trim()) {
-      return String(explicitDay).trim();
-    }
+  // Always worked out from the date: the saved "day" is not updated when a date is changed.
+  function getDayOfWeek(dateStr) {
     if (!dateStr) return "—";
     var m = String(dateStr).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (m) {
@@ -188,7 +186,7 @@
       var subj = String(r.subject || "").trim();
       var date = String(r.date || "").trim();
       var syl = String(r.lessonsRaw || r.syllabus || r.portions || "").trim();
-      var day = getDayOfWeek(date, r.day);
+      var day = getDayOfWeek(date);
 
       var matches = false;
 
@@ -413,7 +411,7 @@
         var rowClassAttr = rowClasses.length ? (' class="' + rowClasses.join(" ") + '"') : "";
 
         var dateFormatted = r.formattedDate || formatDateDDMMYYYY(r.date);
-        var dayText = r.day || getDayOfWeek(r.date);
+        var dayText = getDayOfWeek(r.date);
         var syllabusFormatted = formatSyllabusCell(r.syllabus || r.lessonsRaw, r.grade, r.subject, cache);
 
         html +=

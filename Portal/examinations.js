@@ -1928,7 +1928,7 @@
         var htmlMob = '<div class="ex-mob-sch-container">';
         dates.forEach(function (d) {
           var dRows = byDate[d];
-          var dateHeading = d === "Unscheduled" ? "⚠️ Needs Date / Unscheduled" : ("📅 " + P.prettyDate(d) + " (" + (dRows[0].day || dayName(d)) + ")");
+          var dateHeading = d === "Unscheduled" ? "⚠️ Needs Date / Unscheduled" : ("📅 " + P.prettyDate(d) + " (" + dayName(d) + ")");
           htmlMob += '<div class="ex-mob-sch-group">';
           htmlMob += '<div class="ex-mob-sch-datehead">' + dateHeading + ' (' + dRows.length + ')</div>';
           dRows.forEach(function (r) {
@@ -1976,7 +1976,7 @@
           (showClass ? '<td class="name">' + esc(r.gradeLabel || r.grade) + "</td>" : "") +
           '<td class="name">' + esc(r.subject || "-") + "</td>" + (examName ? "" : "<td>" + esc(r.examName) + "</td>") +
           '<td><input class="ex-in date sch-date" type="date" value="' + esc(r.date || "") + '"></td>' +
-          '<td class="sch-day" style="font-size:12px;color:var(--text-muted);">' + esc(r.day || "") + "</td>" +
+          '<td class="sch-day" style="font-size:12px;color:var(--text-muted);">' + dayName(r.date) + "</td>" +
           '<td><input class="ex-in max sch-max" type="number" min="0" value="' + esc(r.marks || "") + '"></td>' +
           "<td>" + statusPill(r.status) + "</td></tr>";
       });
@@ -3769,7 +3769,7 @@
           : '<div class="ex-syl empty">Syllabus not yet added</div>';
 
         return '<div class="ex-card ' + (!hasSyl ? "psyl" : (e.completed ? "completed" : "sched")) + '">' +
-          '<div><div class="t">' + (i + 1) + ". " + esc(e.examName) + '</div><div class="meta"><span><i class="material-icons">groups</i>' + esc(e.grade) + "</span><span><i class='material-icons'>menu_book</i>" + esc(e.subject) + "</span>" + (e.dayName ? "<span><i class='material-icons'>today</i>" + esc(e.dayName) + "</span>" : "") + "</div></div>" +
+          '<div><div class="t">' + (i + 1) + ". " + esc(e.examName) + '</div><div class="meta"><span><i class="material-icons">groups</i>' + esc(e.grade) + "</span><span><i class='material-icons'>menu_book</i>" + esc(e.subject) + "</span>" + "<span><i class='material-icons'>today</i>" + dayName(ds) + "</span>" + "</div></div>" +
           '<div class="ex-cardacts">' + cta + "</div>" +
           syl + "</div>";
       }).join("");
