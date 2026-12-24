@@ -304,6 +304,10 @@ window.PORTAL_CONFIG = {
     "rdHome", "rdAttendance", "rdMarks", "rdSyllabus", "rdFees", "rdSpokenFln", "rdTeachers", "rdExamMapGet", "rdExamMapConfirm", "rdScopeGet", "rdScopeSave", "rdFlnLadder", "rdFlnExpectSave", "rdMyWork"
   ],
 
+  /* Student / Parent portal (student.html): read-only service with its own sessions, separate from staff logins */
+  SUPABASE_SP_BASE:
+    "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/student-portal-api",
+
   /* FLN Audit: Foundational Literacy and Numeracy, Nursery to Class 9 */
   SUPABASE_FLN_BASE:
     "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/fln-api",

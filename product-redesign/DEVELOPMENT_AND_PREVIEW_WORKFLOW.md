@@ -36,3 +36,11 @@ Not reproduced: every other module's backend (attendance, homework, fees ledger,
 ## Production isolation
 `config.js` is rewritten in memory so every backend URL points to the local process; no Supabase or Google Apps Script request leaves the machine
 (only Google Fonts are fetched for typography). The server holds data in memory only; `/__health` reports its write count.
+
+## Student / Parent portal (first version, not released)
+
+- Pages: `Portal/student.html`, `student.js`, `student.css`, `student-session.js`. Service: `supabase/functions/student-portal-api/` (read only, not deployed).
+- Preview: Student tab, password `student123`, IDs listed in the yellow box on the preview login page. Data: `scripts/student-synthetic.ts`. `STUDENT_NOW=2026-12-23T05:00:00Z` shows the pages as on another day.
+- The student is taken only from the signed token. Staff sessions and student sessions cannot be used in place of each other.
+- Progress reports show only when `system_settings` key `StudentPortalReports` releases them, e.g. `{"SA-1":["ALL"],"FA-2":["9","10"]}`. The key does not exist yet, so nothing is released. The admin switch is still to be built.
+- Before going live: a password for each student instead of one shared password, the admin switch, and the function secrets `STUDENT_PORTAL_SECRET` and `STUDENT_PORTAL_PASSWORD`.

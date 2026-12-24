@@ -1,0 +1,234 @@
+/* student.js — Student / Parent portal pages. Read only: it never sends anything except "which month" or "which report". */
+(function () {
+  "use strict";
+  var SS = window.StudentSession, sess = SS.get();
+  if (!sess) { location.replace("login.html"); return; }
+  var $ = function (id) { return document.getElementById(id); }, main = $("main");
+  var SCHOOL = (window.PORTAL_CONFIG || {}).SCHOOL || {};
+
+  /* ---------------- helpers ---------------- */
+  function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function icon(n) { return '<i class="material-icons" aria-hidden="true">' + n + "</i>"; }
+  var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], MON = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function utc(d) { return new Date(d + "T00:00:00Z"); }
+  function add(d, n) { return new Date(utc(d).getTime() + n * 86400000).toISOString().slice(0, 10); }
+  function dow(d) { return utc(d).getUTCDay(); }
+  function gap(a, b) { return Math.round((utc(b) - utc(a)) / 86400000); }
+  function day(d, year) { if (!d) return ""; var x = utc(d); return DAYS[x.getUTCDay()].slice(0, 3) + ", " + x.getUTCDate() + " " + MON[x.getUTCMonth()].slice(0, 3) + (year ? " " + x.getUTCFullYear() : ""); }
+  function short(d) { var x = utc(d); return x.getUTCDate() + " " + MON[x.getUTCMonth()].slice(0, 3); }
+  function span(a, b) { return a === b ? day(a) : short(a) + " to " + short(b); }
+  function monthName(m) { return MON[+m.slice(5) - 1] + " " + m.slice(0, 4); }
+  function shiftMonth(m, n) { return new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).toISOString().slice(0, 7); }
+  function money(n) { return "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 }); }
+  function clock(t) { if (!t) return ""; var h = +t.slice(0, 2); return ((h + 11) % 12 + 1) + ":" + t.slice(3) + (h < 12 ? " am" : " pm"); }
+  function title(s) { s = String(s || ""); return s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s(\-])([a-z])/g, function (_, a, b) { return a + b.toUpperCase(); }) : s; }
+  function when(from, to, today) { var n = gap(today, from); return n > 1 ? "in " + n + " days" : n === 1 ? "tomorrow" : n === 0 ? "today" : to >= today ? "going on now" : ""; }
+  function bar(p) { return '<div class="bar" aria-hidden="true"><span style="width:' + Math.max(0, Math.min(100, p || 0)) + '%"></span></div>'; }
+  function empty(i, t, s) { return '<div class="card empty">' + icon(i) + "<b>" + esc(t) + "</b>" + esc(s || "") + "</div>"; }
+  function note(t) { return '<div class="note">' + icon("info") + "<span>" + esc(t) + "</span></div>"; }
+  function nowMin() { var d = new Date(Date.now() + 330 * 60000); return d.getUTCHours() * 60 + d.getUTCMinutes(); }
+  function mins(t) { return +t.slice(0, 2) * 60 + +t.slice(3); }
+  function each(sel, fn) { Array.prototype.forEach.call(main.querySelectorAll(sel), fn); }
+
+  /* ---------------- data: kept for two minutes while moving between pages ---------------- */
+  var store = {};
+  function load(fn, args) {
+    var k = fn + JSON.stringify(args || []), hit = store[k];
+    if (hit && Date.now() - hit.at < 120000) return hit.p;
+    var p = SS.call(fn, args); store[k] = { at: Date.now(), p: p };
+    p.catch(function () { delete store[k]; });
+    return p;
+  }
+
+  /* ---------------- pages ---------------- */
+  var PAGES = {
+    home: ["Home", "home"], attendance: ["Attendance", "event_available"], diary: ["Diary", "menu_book"], exams: ["Exams", "edit_note"], fees: ["Fees", "account_balance_wallet"],
+    timetable: ["Timetable", "schedule"], report: ["Progress Report", "workspace_premium"], holidays: ["Holidays", "beach_access"], profile: ["Profile", "person"]
+  }, TABS = ["home", "attendance", "diary", "exams", "fees"], state = {};
+
+  function classRow(p, on) { return '<div class="slot' + (on ? " on" : "") + '"><time><b>' + clock(p.start) + "</b>to " + clock(p.end) + '</time><div class="grow"><b>' + esc(p.subject) + "</b>" + (p.teacher ? '<div class="muted">' + esc(p.teacher) + "</div>" : "") + "</div>" + (on ? '<span class="pill bad">Now</span>' : "") + "</div>"; }
+  function homework(e) { var none = /^no\s*(home\s*work|hw)\.?$/i.test(e.text.trim()); return '<div class="hw' + (none ? " none" : "") + '"><h4>' + esc(e.subject) + "</h4><p>" + esc(none ? "No homework" : e.text) + "</p></div>"; }
+  function attendanceWord(d) {
+    if (!d) return ["t-off", "hourglass_empty", "Attendance not marked yet", "It appears here once the school marks it"];
+    var parts = [], w = { P: "present", A: "absent" };
+    if (d.m) parts.push("Morning " + w[d.m]); if (d.a) parts.push("Afternoon " + w[d.a]);
+    var all = [d.m, d.a].filter(Boolean), p = all.filter(function (x) { return x === "P"; }).length;
+    return p === all.length ? ["t-good", "check_circle", "Present", parts.join(" · ")] : p ? ["t-half", "timelapse", "Present for half the day", parts.join(" · ")] : ["t-bad", "cancel", "Absent", parts.join(" · ")];
+  }
+
+  var draw = {
+    home: function () {
+      return load("spHome").then(function (d) {
+        var p = d.profile, a = d.holiday && !d.attendance.today ? ["t-off", "beach_access", title(d.holiday.reason), "No school today"] : attendanceWord(d.attendance.today);
+        var h = '<section class="hero"><h2>' + esc(p.name) + "</h2><p>" + esc(p.className) + (p.roll ? " · Roll no. " + esc(p.roll) : "") + " · " + day(d.today, true) + '</p></section><div class="stack">';
+        h += '<a class="card today ' + a[0] + '" href="#attendance">' + icon(a[1]) + "<span><b>" + esc(a[2]) + '</b><span class="muted">' + esc(a[3]) + "</span></span></a>";
+        h += '<div class="two"><a class="card stat" href="#attendance"><span class="cap">Attendance</span><b class="num">' + (d.attendance.percent == null ? "–" : d.attendance.percent + "%") + "</b><small>" + d.attendance.present + " of " + d.attendance.marked + " days</small></a>" +
+          '<a class="card stat" href="#fees"><span class="cap">Fee due</span><b class="num">' + (d.fee.balance > 0 ? money(d.fee.balance) : "Nil") + "</b><small>" + (d.fee.charged || d.fee.collected ? money(d.fee.collected) + " paid" : "Fees not entered yet") + "</small></a></div>";
+        h += '<div class="grid cols"><div class="stack">';
+        if (!d.holiday && d.timetable.length) {
+          var t = nowMin(), cur = d.timetable.filter(function (x) { return mins(x.start) <= t && mins(x.end) > t; })[0], left = d.timetable.filter(function (x) { return mins(x.start) > t; });
+          var show = (cur ? [cur] : []).concat(left.slice(0, cur ? 1 : 2));
+          h += '<section class="card"><div class="card-h"><h3>' + (show.length ? "Classes now and next" : "Classes are over for today") + '</h3><a class="more" href="#timetable">Full timetable</a></div>' + (show.length ? '<div class="stack">' + show.map(function (x) { return classRow(x, x === cur); }).join("") + "</div>" : '<p class="muted">Open the timetable to see tomorrow’s classes.</p>') + "</section>";
+        }
+        h += '<section class="card"><div class="card-h"><h3>Today’s homework</h3><a class="more" href="#diary">Open diary</a></div>' + (d.diary.length ? '<div class="rows">' + d.diary.slice(0, 4).map(function (e) { return '<div><span class="grow"><b>' + esc(e.subject) + '</b><br><span class="muted">' + esc(e.text.length > 110 ? e.text.slice(0, 107) + "…" : e.text) + "</span></span></div>"; }).join("") + "</div>" + (d.diary.length > 4 ? '<p class="sp"><a class="more" href="#diary">' + (d.diary.length - 4) + " more</a></p>" : "") : '<p class="muted">' + (d.holiday ? "No homework: " + esc(title(d.holiday.reason)) + "." : "Nothing entered yet today.") + (d.lastDiaryDate && d.lastDiaryDate < d.today ? " Last entry: " + day(d.lastDiaryDate) + "." : "") + "</p>") + "</section></div>";
+        h += '<div class="stack"><section class="card"><div class="card-h"><h3>Next exam</h3><a class="more" href="#exams">All exams</a></div>';
+        if (d.nextExam) { var e = d.nextExam, x = e.papers[0]; h += '<div class="paper"><div class="date"><b>' + utc(x.date).getUTCDate() + "</b>" + MON[utc(x.date).getUTCMonth()].slice(0, 3) + '</div><div class="grow"><b>' + esc(e.name) + '</b><div class="muted">Starts with ' + esc(x.subject) + ", " + when(x.date, x.date, d.today) + "<br>" + e.papers.length + (e.papers.length === 1 ? " paper" : " papers") + ", " + span(e.from, e.to) + "</div></div></div>"; }
+        else h += '<p class="muted">No exam dates announced.</p>';
+        h += "</section>";
+        if (d.latest) h += '<a class="card" href="#exams/marks"><div class="card-h"><h3>Latest marks</h3><span class="more">See subjects</span></div><b>' + esc(d.latest.label) + '</b><div class="muted num">' + d.latest.scored + " out of " + d.latest.max + " · " + d.latest.percent + "%" + (d.latest.pending ? " · " + d.latest.pending + (d.latest.pending === 1 ? " subject" : " subjects") + " still to come" : "") + "</div>" + bar(d.latest.percent) + "</a>";
+        h += '<section class="card"><div class="tiles">' + ["timetable", "report", "holidays", "profile"].map(function (k) { return '<a href="#' + k + '">' + icon(PAGES[k][1]) + PAGES[k][0] + "</a>"; }).join("") + "</div></section>";
+        if (d.holidays.length) h += '<section class="card"><div class="card-h"><h3>Coming holidays</h3><a class="more" href="#holidays">All</a></div>' + holidayRows(d.holidays.slice(0, 3)) + "</section>";
+        main.innerHTML = h + "</div></div></div>";
+      });
+    },
+
+    attendance: function () {
+      return load("spAttendance").then(function (d) {
+        var m = state.attMonth || d.today.slice(0, 7), sel = state.attDay || "", first = m + "-01", sum = d.months.filter(function (x) { return x.month === m; })[0];
+        function off(x) { return d.holidays.filter(function (h) { return h.from <= x && h.to >= x; })[0]; }
+        var h = '<div class="grid cols"><section class="card"><div class="step"><button id="prev" aria-label="Previous month"' + (m <= d.start.slice(0, 7) ? " disabled" : "") + ">" + icon("chevron_left") + "</button><h3>" + monthName(m) + '</h3><button id="next" aria-label="Next month"' + (m >= d.today.slice(0, 7) ? " disabled" : "") + ">" + icon("chevron_right") + '</button></div><div class="cal">' + "SMTWTFS".split("").map(function (c) { return "<span>" + c + "</span>"; }).join("");
+        for (var i = 0; i < dow(first); i++) h += "<div></div>";
+        for (var x = first; x.slice(0, 7) === m; x = add(x, 1)) {
+          var v = d.days[x], hol = off(x), all = v ? [v.m, v.a].filter(Boolean) : [], p = all.filter(function (q) { return q === "P"; }).length;
+          var k = all.length ? (p === all.length ? "P" : p ? "H" : "A") : hol && hol.session === "Full Day" ? "O" : dow(x) === 0 ? "S" : x > d.today ? "F" : "";
+          var word = { P: "present", H: "half day", A: "absent", O: "holiday", S: "Sunday", F: "", "": "not marked" }[k];
+          h += '<button class="' + k + (x === d.today ? " now" : "") + '" data-day="' + x + '" aria-pressed="' + (x === sel) + '" aria-label="' + day(x) + (word ? ", " + word : "") + '">' + +x.slice(8) + (/[PAHO]/.test(k) ? "<small>" + { P: "P", A: "A", H: "½", O: "Hol" }[k] + "</small>" : "") + "</button>";
+        }
+        h += "</div>";
+        if (sel && sel.slice(0, 7) === m) { var w = d.days[sel] ? attendanceWord(d.days[sel]) : null, hs = off(sel); h += '<p class="sp"><b>' + day(sel) + ":</b> " + esc(w ? w[2] + ". " + w[3] : hs ? "" : dow(sel) === 0 ? "Sunday" : sel > d.today ? "Not yet" : "Not marked") + (hs ? (w ? ". " : "") + esc(title(hs.reason)) + (hs.session === "Full Day" ? " holiday" : " (" + hs.session.toLowerCase() + " off)") : "") + "</p>"; }
+        h += '<div class="key"><span><i style="background:#0b7a55"></i>Present</span><span><i style="background:#b42318"></i>Absent</span><span><i style="background:#d99a1c"></i>Half day</span><span><i style="background:#7d92bd"></i>Holiday</span></div></section>';
+        h += '<div class="stack"><section class="card"><div class="card-h"><h3>' + monthName(m) + "</h3>" + (sum ? '<span class="pill">' + sum.percent + "%</span>" : "") + "</div>" + (sum ? '<div class="sum num"><div><b>' + sum.present + "</b><span>Days present</span></div><div><b>" + sum.absentDays + "</b><span>Full days absent</span></div><div><b>" + sum.halfDays + "</b><span>Half days</span></div></div>" : '<p class="muted">No attendance marked in this month.</p>') + "</section>";
+        h += '<section class="card"><div class="card-h"><h3>This academic year</h3><span class="pill">' + (d.total.percent == null ? "–" : d.total.percent + "%") + '</span></div><p class="muted">' + d.total.present + " days present out of " + d.total.marked + ' marked</p><div class="sp">' + d.months.map(function (q) { return '<div class="mk"><div><span>' + monthName(q.month) + '</span><span class="num"><b>' + q.percent + '%</b> <span class="muted">' + q.present + "/" + q.marked + "</span></span></div>" + bar(q.percent) + "</div>"; }).join("") + "</div></section></div></div>";
+        main.innerHTML = h;
+        function go(n) { state.attMonth = shiftMonth(m, n); state.attDay = ""; draw.attendance(); }
+        $("prev").onclick = function () { go(-1); }; $("next").onclick = function () { go(1); };
+        each("[data-day]", function (b) { b.onclick = function () { state.attDay = b.getAttribute("data-day"); draw.attendance().then(function () { var n = main.querySelector('[data-day="' + state.attDay + '"]'); if (n) n.focus(); }); }; });
+      });
+    },
+
+    diary: function () {
+      var today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+      if (!state.diaryDay) state.diaryDay = dow(today) === 0 ? add(today, -1) : today;
+      var sel = state.diaryDay, mon = add(sel, -((dow(sel) + 6) % 7)), sat = add(mon, 5), months = [mon.slice(0, 7)];
+      if (sat.slice(0, 7) !== months[0] && sat.slice(0, 7) <= today.slice(0, 7)) months.push(sat.slice(0, 7));
+      return Promise.all(months.map(function (m) { return load("spDiary", [m]); })).then(function (r) {
+        if (state.diaryDay !== sel) return;
+        var list = [], hols = []; r.forEach(function (x) { list = list.concat(x.entries); hols = hols.concat(x.holidays); });
+        var end = r[0].today, start = r[0].start, own = list.filter(function (e) { return e.date === sel; }), hol = hols.filter(function (h) { return h.from <= sel && h.to >= sel && h.session === "Full Day"; })[0];
+        var h = '<div class="narrow"><div class="step"><button id="prev" aria-label="Previous week"' + (mon <= start ? " disabled" : "") + ">" + icon("chevron_left") + "</button><h3>" + short(mon) + " to " + short(sat) + '</h3><button id="next" aria-label="Next week"' + (add(mon, 7) > end ? " disabled" : "") + ">" + icon("chevron_right") + '</button></div><div class="week">';
+        for (var i = 0; i < 6; i++) { var x = add(mon, i), has = list.some(function (e) { return e.date === x; }); h += '<button data-day="' + x + '" class="' + (has ? "has" : "") + '" aria-pressed="' + (x === sel) + '" aria-label="' + day(x) + (has ? ", has homework entries" : "") + '"' + (x > end ? " disabled" : "") + ">" + DAYS[dow(x)].slice(0, 3) + "<b>" + +x.slice(8) + "</b><em></em></button>"; }
+        h += '</div><div class="card-h"><h3>' + (sel === end ? "Today, " : "") + day(sel) + "</h3>" + (own.length ? '<span class="muted">' + own.length + (own.length === 1 ? " subject" : " subjects") + "</span>" : "") + "</div>";
+        h += own.length ? '<div class="stack">' + own.map(homework).join("") + "</div>" : empty("menu_book", hol ? title(hol.reason) : dow(sel) === 0 ? "Sunday" : "Nothing entered for this day", hol ? "School holiday" : sel === end ? "Teachers usually enter homework by the evening." : "");
+        main.innerHTML = h + '<div class="pick"><label for="dp">Go to a date</label><input type="date" id="dp" value="' + sel + '" min="' + start + '" max="' + end + '"></div></div>';
+        function go(d) { state.diaryDay = d > end ? end : d < start ? start : d; draw.diary().catch(fail); }
+        $("prev").onclick = function () { go(add(sat, -7)); }; $("next").onclick = function () { go(add(mon, 7)); };
+        $("dp").onchange = function () { if (/^\d{4}-\d\d-\d\d$/.test(this.value)) go(this.value); };
+        each("[data-day]", function (b) { b.onclick = function () { go(b.getAttribute("data-day")); }; });
+      });
+    },
+
+    exams: function (sub) {
+      return load("spExams").then(function (d) {
+        var marks = sub === "marks", h = '<div class="narrow"><div class="seg"><button data-go="exams" aria-pressed="' + !marks + '">Upcoming</button><button data-go="exams/marks" aria-pressed="' + marks + '">Marks</button><button data-go="report" aria-pressed="false">Progress report</button></div><div class="stack">';
+        if (!marks) h += d.upcoming.length ? d.upcoming.map(function (e, i) {
+          return '<details class="card"' + (i === 0 ? " open" : "") + '><summary class="exam-h"><div class="grow"><h3>' + esc(e.name) + '</h3><span class="muted">' + span(e.from, e.to) + " · " + e.papers.length + (e.papers.length === 1 ? " paper" : " papers") + '</span></div><span class="pill' + (gap(d.today, e.from) <= 7 ? " warn" : "") + '">' + when(e.from, e.to, d.today) + "</span>" + icon("expand_more") + '</summary><div class="body">' +
+            e.papers.map(function (p) { return '<div class="paper"><div class="date"><b>' + +p.date.slice(8) + "</b>" + MON[+p.date.slice(5, 7) - 1].slice(0, 3) + "<br>" + DAYS[dow(p.date)].slice(0, 3) + '</div><div class="grow"><b>' + esc(p.subject) + "</b>" + (p.max ? ' <span class="muted">' + p.max + " marks</span>" : "") + (p.syllabus.length ? "<ul>" + p.syllabus.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>" : '<div class="muted">Syllabus not given yet</div>') + "</div></div>"; }).join("") + "</div></details>";
+        }).join("") : empty("event", "No exams announced", "Dates and syllabus appear here when the school schedules them.");
+        else h += d.results.length ? d.results.map(function (e, i) {
+          return '<details class="card"' + (i === 0 ? " open" : "") + '><summary class="exam-h"><div class="grow"><h3>' + esc(e.label) + '</h3><span class="muted num">' + (e.date ? day(e.date) + " · " : "") + e.scored + " out of " + e.max + '</span></div><b class="num">' + e.percent + "%</b>" + icon("expand_more") + '</summary><div class="body">' +
+            e.papers.map(function (p) { return '<div class="mk"><div><span>' + esc(p.subject) + "</span>" + (p.absent ? '<span class="pill bad">Absent</span>' : '<span class="num"><b>' + p.scored + '</b> <span class="muted">/ ' + p.max + "</span></span>") + "</div>" + bar(p.max ? p.scored / p.max * 100 : 0) + "</div>"; }).join("") + (e.pending ? '<p class="muted sp">Marks for ' + e.pending + (e.pending === 1 ? " more subject are" : " more subjects are") + " not entered yet.</p>" : "") + "</div></details>";
+        }).join("") : empty("edit_note", "No marks yet", "Marks appear here after teachers enter them.");
+        main.innerHTML = h + "</div></div>";
+        each("[data-go]", function (b) { b.onclick = function () { location.hash = b.getAttribute("data-go"); }; });
+      });
+    },
+
+    report: function (bucket) {
+      return load("spReport", bucket ? [bucket] : []).then(function (d) {
+        if (!d.report) { main.innerHTML = '<div class="narrow">' + empty("workspace_premium", "No progress report yet", "It appears here when the school releases it.") + '<p class="sp"><a class="btn alt wide" href="#exams/marks">See exam marks</a></p></div>'; return; }
+        var r = d.report, C = window.ExamCalc, e = C.calculateStudent(r.student, r.bucket, r.className, { saNeedsHalving: r.halve }), n = Number(r.bucket.slice(3)) * 2;
+        var cols = e.isPrimary ? [] : e.isSA ? [["Exam", "Exam"], ["Int", "Internal"]] : [["CT1", "CT " + (n - 1)], ["CT2", "CT " + n], ["HA", "HA"], ["UT", "Unit test"]];
+        function cell(c) { return c && c.absent ? "Ab" : c && c.has && c.scored != null ? C.roundHalfStr(c.scored) : "–"; }
+        function row(s, name, cls) { return '<tr class="' + (cls || "") + '"><td>' + esc(name) + "</td>" + cols.map(function (c) { return "<td>" + cell(s.components[c[0]]) + "</td>"; }).join("") + "<td>" + s.max + "</td><td>" + (s.isAbsent && e.isPrimary ? "Ab" : s.isComplete ? C.roundHalfStr(s.scored) : "–") + "</td></tr>"; }
+        var body = Object.keys(e.subjects).map(function (k) { var s = e.subjects[k]; return row(s, k) + (s.physics ? row(s.physics, "Physics", "subrow") + row(s.biology, "Biology", "subrow") : ""); }).join("");
+        var done = e.isComplete, h = '<div class="narrow">';
+        if (d.list.length > 1) h += '<div class="seg no-print">' + d.list.map(function (b) { return '<button data-go="report/' + b.bucket + '" aria-pressed="' + (b.bucket === r.bucket) + '">' + b.bucket + "</button>"; }).join("") + "</div>";
+        h += '<div class="print-h"><img src="header-logo-web.webp" alt="Sapthagiri High School"></div><div class="stack"><section class="card"><h2 style="font-size:18px">' + esc(r.label) + '</h2><p class="muted">' + esc(r.student.name) + " · " + esc(/^\d+$/.test(r.className) ? "Class " + r.className : title(r.className)) + (r.student.roll ? " · Roll no. " + esc(r.student.roll) : "") + " · " + esc(r.student.id) + '</p><div class="sum num sp"><div><b>' + (done ? C.roundHalfStr(e.totalScored) + "/" + e.totalMax : "–") + "</b><span>Total</span></div><div><b>" + (done ? Math.round(e.percent) + "%" : "–") + "</b><span>Percentage</span></div><div><b>" + (e.isPrimary ? (r.attendance.percent == null ? "–" : r.attendance.percent + "%") : done ? (e.status === "PASSED" ? "Passed" : "Not passed") : "–") + "</b><span>" + (e.isPrimary ? "Attendance to date" : "Result") + "</span></div></div>" + (done ? "" : '<p class="sp muted">Marks are still pending in ' + esc(e.missingSubjects.join(", ")) + ".</p>") + "</section>";
+        h += '<section class="card"><div class="card-h"><h3>Marks</h3></div><div class="tbl"><table class="num"><thead><tr><th>Subject</th>' + cols.map(function (c) { return "<th>" + c[1] + "</th>"; }).join("") + "<th>Out of</th><th>Marks</th></tr></thead><tbody>" + body + "</tbody></table></div>" + (cols.length === 4 ? '<p class="muted sp">CT = class test (average of two is counted), HA = home assignment.' + (e.isSplitScience ? " Physics and Biology tests are counted at half." : "") + "</p>" : "") + "</section>";
+        if (r.holistic.some(function (x) { return x.scored != null; })) h += '<section class="card"><div class="card-h"><h3>Conduct and activities</h3></div>' + r.holistic.map(function (x) { return '<div class="mk"><div><span>' + esc(x.parameter) + '</span><span class="num"><b>' + (x.scored == null ? "–" : x.scored) + '</b> <span class="muted">/ ' + x.max + "</span></span></div>" + bar(x.scored / x.max * 100) + "</div>"; }).join("") + "</section>";
+        if (!e.isPrimary) h += '<section class="card"><div class="card-h" style="margin:0"><h3>Attendance to date</h3><b class="num">' + (r.attendance.percent == null ? "–" : r.attendance.percent + "%") + "</b></div></section>";
+        main.innerHTML = h + '<button class="btn alt wide no-print" id="print">' + icon("print") + "Print or save as PDF</button></div></div>";
+        $("print").onclick = function () { window.print(); };
+        each("[data-go]", function (b) { b.onclick = function () { location.hash = b.getAttribute("data-go"); }; });
+      });
+    },
+
+    fees: function () {
+      return load("spFees").then(function (d) {
+        var y = d.years.filter(function (x) { return x.year === (state.feeYear || d.currentYear); })[0] || d.years[0], any = y.heads.length || y.receipts.length;
+        var h = d.years.length > 1 ? '<div class="seg" style="max-width:420px">' + d.years.map(function (x) { return '<button data-year="' + esc(x.year) + '" aria-pressed="' + (x === y) + '">' + esc(x.year) + "</button>"; }).join("") + "</div>" : "";
+        if (!any) { main.innerHTML = h + empty("account_balance_wallet", "Fees not entered yet", "The fee details for " + y.year + " appear here when the office enters them."); }
+        else {
+          var paidPct = y.charged > 0 ? Math.min(100, y.collected / y.charged * 100) : 100;
+          h += '<div class="grid cols"><div class="stack"><section class="card big"><span class="muted">' + (y.current ? "Fee due" : "Unpaid in this year") + " · " + esc(y.year) + (y.className ? " · " + esc(y.className) : "") + '</span><b class="num">' + (y.balance > 0 ? money(y.balance) : "Nil") + "</b>" + bar(paidPct) + '<div class="sum num sp"><div><b>' + money(y.charged) + "</b><span>Total fee</span></div><div><b>" + money(y.collected) + "</b><span>Paid</span></div><div><b>" + money(y.balance) + "</b><span>Balance</span></div></div></section>";
+          if (y.carriedTo) h += note("This balance was moved to " + y.carriedTo + " as Old Due. Please see " + y.carriedTo + " for what is due now; do not add the two.");
+          h += '<section class="card"><div class="card-h"><h3>Fee details</h3></div><div class="rows">' + y.heads.map(function (l) { return '<div><span class="grow"><b>' + esc(l.label) + '</b><br><span class="muted num">' + money(l.paid) + " paid of " + money(l.assigned) + '</span></span><span class="right num">' + (l.balance > 0 ? "<b>" + money(l.balance) + '</b><br><span class="muted">due</span>' : '<span class="pill good">Paid</span>') + "</span></div>"; }).join("") + "</div></section></div>";
+          h += '<div class="stack"><section class="card"><div class="card-h"><h3>Payments</h3><span class="muted">' + y.receipts.length + "</span></div>" + (y.receipts.length ? '<div class="rows">' + y.receipts.map(function (r) { return '<div><span class="grow"><b>' + (r.date ? day(r.date, true) : "Date not recorded") + '</b><br><span class="muted">Receipt ' + esc(r.receiptId) + " · " + esc(r.mode) + "<br>" + r.parts.map(function (p) { return esc(p.label) + " " + money(p.amount); }).join(", ") + '</span></span><b class="right num">' + money(r.amount) + "</b></div>"; }).join("") + "</div>" : '<p class="muted">No payments recorded in this year.</p>') + "</section>" +
+            (SCHOOL.phone ? '<section class="card"><p class="muted">Something not right? Please call the school office.</p><p class="sp"><a class="btn alt" href="tel:' + esc(SCHOOL.phone) + '">' + icon("call") + "Call " + esc(SCHOOL.phone) + "</a></p></section>" : "") + "</div></div>";
+          main.innerHTML = h;
+        }
+        each("[data-year]", function (b) { b.onclick = function () { state.feeYear = b.getAttribute("data-year"); draw.fees(); }; });
+      });
+    },
+
+    timetable: function () {
+      return load("spTimetable").then(function (d) {
+        var td = dow(d.today), w = state.ttDay || (td || 1), list = d.days[w] || [], isToday = w === td, t = nowMin();
+        var hol = isToday && d.holidays.filter(function (h) { return h.from <= d.today && h.to >= d.today; })[0];
+        var h = '<div class="narrow"><div class="seg">' + [1, 2, 3, 4, 5, 6].map(function (n) { return '<button data-w="' + n + '" aria-pressed="' + (n === w) + '" aria-label="' + DAYS[n] + '" style="padding:0 6px">' + DAYS[n].slice(0, 3) + "</button>"; }).join("") + '</div><div class="card-h"><h3>' + DAYS[w] + (isToday ? " (today)" : "") + '</h3><span class="muted">' + list.length + " periods</span></div>";
+        if (hol) h += note(title(hol.reason) + (hol.session === "Full Day" ? ": no classes today." : ": " + hol.session.toLowerCase() + " off today.")) + '<div class="sp"></div>';
+        h += list.length ? '<div class="stack" style="gap:8px">' + list.map(function (p, i) { var b = list[i + 1], g = b && p.end && b.start ? mins(b.start) - mins(p.end) : 0; return classRow(p, isToday && !(hol && hol.session === "Full Day") && p.start && mins(p.start) <= t && mins(p.end) > t) + (g >= 5 ? '<div class="brk">' + (g >= 30 ? "Lunch" : "Break") + ", " + g + " minutes</div>" : ""); }).join("") + "</div>" : empty("schedule", "No timetable yet", "It appears here when the school enters it.");
+        main.innerHTML = h + "</div>";
+        each("[data-w]", function (b) { b.onclick = function () { state.ttDay = +b.getAttribute("data-w"); draw.timetable(); }; });
+      });
+    },
+
+    holidays: function () {
+      return load("spHolidays").then(function (d) {
+        var up = d.holidays.filter(function (h) { return h.to >= d.today; }), past = d.holidays.filter(function (h) { return h.to < d.today; }).reverse();
+        main.innerHTML = '<div class="grid cols"><section class="card"><div class="card-h"><h3>Coming up</h3></div>' + (up.length ? holidayRows(up) : '<p class="muted">No more holidays announced.</p>') + "</section>" + (past.length ? '<section class="card"><div class="card-h"><h3>Earlier this year</h3></div>' + holidayRows(past) + "</section>" : "") + "</div>";
+      });
+    },
+
+    profile: function () {
+      return load("spHome").then(function (d) {
+        var p = d.profile, r = [["Student ID", p.id], ["Admission number", p.admissionNo], ["Class", p.className], ["Roll number", p.roll], ["Academic year", p.year], ["Father", p.father], ["Mother", p.mother]];
+        main.innerHTML = '<div class="narrow stack"><section class="card"><h2 style="font-size:20px;margin-bottom:12px">' + esc(p.name) + '</h2><div class="rows">' + r.filter(function (x) { return x[1]; }).map(function (x) { return '<div><span class="muted">' + x[0] + '</span><b style="text-align:right">' + esc(x[1]) + "</b></div>"; }).join("") + '</div></section><p class="muted">If anything here is wrong, please tell the school office' + (SCHOOL.phone ? ": " + '<a class="more" href="tel:' + esc(SCHOOL.phone) + '">' + esc(SCHOOL.phone) + "</a>" : "") + '</p><button class="btn wide" id="out">' + icon("logout") + "Sign out</button></div>";
+        $("out").onclick = signOut;
+      });
+    }
+  };
+  function holidayRows(l) { return '<div class="rows">' + l.map(function (h) { return '<div><span class="grow"><b>' + esc(title(h.reason)) + "</b>" + (h.session === "Full Day" ? "" : '<br><span class="muted">' + h.session + " only</span>") + '</span><span class="muted right">' + span(h.from, h.to) + "</span></div>"; }).join("") + "</div>"; }
+
+  /* ---------------- frame ---------------- */
+  function signOut() { store = {}; SS.clear(); location.replace("login.html"); }
+  function fail(e) {
+    if (e && e.signedOut) return signOut();
+    main.innerHTML = '<div class="card empty">' + icon("cloud_off") + "<b>Could not load this page</b>" + esc((e && e.message) || "") + '<p class="sp"><button class="btn" id="again">Try again</button></p></div>';
+    $("again").onclick = show;
+  }
+  function links(keys, cur) { return keys.map(function (k) { return '<a href="#' + k + '"' + (k === cur ? ' aria-current="page"' : "") + ">" + icon(PAGES[k][1]) + "<span>" + PAGES[k][0] + "</span></a>"; }).join(""); }
+  var turn = 0;
+  function show() {
+    var h = location.hash.slice(1).split("/"), page = PAGES[h[0]] ? h[0] : "home", mine = ++turn;
+    $("title").textContent = PAGES[page][0]; $("back").hidden = TABS.indexOf(page) >= 0; document.title = PAGES[page][0] + " · Sapthagiri High School";
+    $("tabs").innerHTML = links(TABS, page === "report" ? "exams" : page); $("side").innerHTML = links(Object.keys(PAGES), page);
+    main.innerHTML = '<div class="stack" aria-label="Loading"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>'; window.scrollTo(0, 0);
+    draw[page](h[1]).then(function () { if (mine !== turn) show(); }).catch(function (e) { if (mine === turn) fail(e); });
+  }
+  $("avatar").textContent = sess.name.split(/\s+/).filter(Boolean).map(function (w) { return w[0]; }).slice(0, 2).join("").toUpperCase();
+  $("back").onclick = function () { location.hash = "home"; };
+  window.addEventListener("hashchange", show);
+  window.addEventListener("pageshow", function (e) { if (e.persisted && !SS.get()) location.replace("login.html"); });
+  show();
+})();

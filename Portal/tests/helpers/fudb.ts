@@ -14,6 +14,8 @@ export function makeFuDb(seed: Record<string, Row[]> = {}) {
     upsert(p: any, o?: any) { this.op = 'upsert'; this.payload = p; (this as any).oc = o?.onConflict; return this }
     eq(k: string, v: any) { this.f.push((r) => r[k] === v); return this }
     in(k: string, vs: any[]) { this.f.push((r) => vs.includes(r[k])); return this }
+    gte(k: string, v: any) { this.f.push((r) => r[k] >= v); return this }
+    lte(k: string, v: any) { this.f.push((r) => r[k] <= v); return this }
     order(k: string, o?: any) { this.ord = [k, !!(o && o.ascending === false)]; return this }
     limit(n: number) { this.lim = n; return this }
     single() { this.one = 'single'; return this }
