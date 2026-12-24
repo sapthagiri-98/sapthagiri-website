@@ -387,8 +387,12 @@
   }
 
   // ---------------- payment reminders: the administrator sends WhatsApp messages by hand (no automation) ----------------
+  // The list is worked out from the fee records each time it loads, so anyone whose payment is entered drops off.
+  var REMIND_AT = 0, REMIND_FRESH = 2 * 60000;
   async function loadReminders() {
     var d = await P.api("fuReminderQueue", []), t = d.today, list = d.reminders || [];
+    if (ADMIN_TAB !== "reminders") return list;   // another tab was opened while this was loading
+    REMIND_AT = Date.now();
     var block = function (stage, title, hint) {
       var rows = list.filter(function (x) { return x.stage === stage; }), todo = rows.filter(function (x) { return !x.sent; }).length;
       var byClass = {}; rows.forEach(function (x) { (byClass[x.classLabel] = byClass[x.classLabel] || []).push(x); });
@@ -405,15 +409,26 @@
         }).join("") : "<div class='fu-empty'>Nothing to send.</div>");
     };
     adminShell("<p class='fu-note'>Parents who promised a date and have not paid, and parents who did not answer the teacher's call. You open each WhatsApp message and press Send yourself; nothing is sent automatically. Teachers are asked to call only after both reminders.</p>" +
-      block(2, "Reminder 2", "Second reminder (the working day after the promise date, after 5 PM).") + block(1, "Reminder 1", "Promise date, after 5 PM.") +
+      "<p class='fu-muted'>Fee entries checked at <b>" + esc(new Date(REMIND_AT).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })) + "</b> <button class='fu-btn' data-recheck='1'>Check again</button></p>" +
+      block(2, "Reminder 2", "Second reminder (the working day after the promise date, from 4:30 PM).") + block(1, "Reminder 1", "Promise date, from 4:30 PM.") +
       block(3, "No answer", "The teacher called and the parent did not answer. Send the notice once; the teacher is not asked to call again for 3 days."));
     $("fuTab").addEventListener("click", async function (e) {
+      if (e.target.closest && e.target.closest("[data-recheck]")) { try { await loadReminders(); toast("Checked just now."); } catch (er) { toast(er.message, false); } return; }
       var b = e.target.closest && e.target.closest("[data-send]"); if (!b) return;
+      if (Date.now() - REMIND_AT > REMIND_FRESH) {   // open for a while: a payment may have been entered since
+        var old = list[Number(b.getAttribute("data-send"))];
+        try {
+          var still = (await loadReminders()).some(function (y) { return y.studentUuid === old.studentUuid && y.contactId === old.contactId && y.stage === old.stage; });
+          toast(still ? "Checked again: " + old.name + " is still pending. Press Send now." : "List updated: this reminder to " + old.name + " is no longer needed.");
+        } catch (er) { toast(er.message, false); }
+        return;
+      }
       var x = list[Number(b.getAttribute("data-send"))], num = x.phone;
       var url = FP.waLink(num, FP.reminderText(x, t)); if (!url) { toast("This number is not valid.", false); return; }
       window.open(url, "_blank", "noopener");
       try { await P.api("fuMarkReminderSent", [x.studentUuid, x.contactId, x.stage]); toast("Marked as sent."); await loadReminders(); } catch (er) { toast(er.message, false); }
     });
+    return list;
   }
 
   async function loadActivity() {
@@ -461,6 +476,7 @@
     // Reminders are evaluated whenever the page loads; also re-check when the teacher returns to a tab left open for a while.
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible" && ME && !ME.isAdmin && ME.classCode && Date.now() - STATE.loadedAt > 10 * 60000) loadTeacher().catch(function () {});
+      if (document.visibilityState === "visible" && ME && ME.isAdmin && ADMIN_TAB === "reminders" && Date.now() - REMIND_AT > REMIND_FRESH) loadReminders().catch(function () {});
     });
   }
   window.__fuPresent = function (r) { return annotate([r])[0]._p; };

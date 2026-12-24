@@ -33,14 +33,14 @@ beforeEach(async () => { TODAY = '2026-11-25'; NOW = 600; T = makeFuDb(seed()); 
 
 
 const at = async (d: string, m: number, name = 'Bala') => { TODAY = d; NOW = m; return wf(name) }
-const AM = 600, PM = 17 * 60
+const AM = 600, PM = 16 * 60 + 30
 describe('promise grace period (promise on Saturday 5 Dec 2026)', () => {
   beforeEach(async () => { await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-05', committedAmount: 3000 }], teacher) })
   it('before the date: on hold as before', async () => { expect(await at('2026-12-04', PM)).toMatchObject({ group: 'HOLD', code: 'COMMITMENT' }) })
-  it('promise day before 5 PM: waiting, no reminder, no call', async () => { expect(await at('2026-12-05', AM)).toMatchObject({ group: 'HOLD', code: 'PROMISE_GRACE', reminder: { stage: 0 } }) })
-  it('promise day from 5 PM: reminder 1', async () => { expect(await at('2026-12-05', PM)).toMatchObject({ group: 'HOLD', reminder: { stage: 1, sent: false } }) })
+  it('promise day before 4:30 PM: waiting, no reminder, no call', async () => { for (const m of [AM, PM - 1]) expect(await at('2026-12-05', m)).toMatchObject({ group: 'HOLD', code: 'PROMISE_GRACE', reminder: { stage: 0 } }) })
+  it('promise day from 4:30 PM: reminder 1', async () => { expect(await at('2026-12-05', PM)).toMatchObject({ group: 'HOLD', reminder: { stage: 1, sent: false } }) })
   it('Sunday keeps reminder 1 (not yet reminder 2)', async () => { expect(await at('2026-12-06', PM + 60)).toMatchObject({ group: 'HOLD', reminder: { stage: 1 } }) })
-  it('Monday morning still reminder 1, Monday 5 PM reminder 2', async () => {
+  it('Monday morning still reminder 1, Monday 4:30 PM reminder 2', async () => {
     expect((await at('2026-12-07', AM)).reminder.stage).toBe(1); expect((await at('2026-12-07', PM)).reminder.stage).toBe(2) })
   it('Tuesday: the teacher is asked to call (overdue)', async () => { expect(await at('2026-12-08', AM)).toMatchObject({ group: 'CALL', code: 'COMMITMENT_DUE', overdue: true }) })
   it('a school holiday is skipped when counting working days', async () => {
@@ -56,16 +56,19 @@ describe('promise grace period (promise on Saturday 5 Dec 2026)', () => {
 describe('reminder queue and sent marks (Management only)', () => {
   let cid: number
   beforeEach(async () => { await h.fuLogContact([{ studentUuid: 'u2', outcome: 'PROMISED', promisedOn: '2026-12-05', committedAmount: 3000 }], teacher); cid = T.tables.fu_contacts[T.tables.fu_contacts.length - 1].id })
-  it('nothing in the queue before 5 PM on the promise day', async () => { TODAY = '2026-12-05'; NOW = AM; expect((await h.fuReminderQueue([], admin)).reminders).toEqual([]) })
-  it('from 5 PM: reminder 1 row with amounts, not sent', async () => {
+  it('nothing in the queue before 4:30 PM on the promise day', async () => { TODAY = '2026-12-05'; NOW = AM; expect((await h.fuReminderQueue([], admin)).reminders).toEqual([]) })
+  it('from 4:30 PM: reminder 1 row with amounts, not sent', async () => {
     TODAY = '2026-12-05'; NOW = PM; const q = (await h.fuReminderQueue([], admin)).reminders
     expect(q).toHaveLength(1); expect(q[0]).toMatchObject({ name: 'Bala', stage: 1, sent: false, committedAmount: 3000, phone: '9' }); expect(q[0].outstanding).toBeGreaterThan(0) })
+  it('a payment entered at 4:47 PM removes the reminder the next time the list is opened', async () => {
+    TODAY = '2026-12-05'; NOW = PM; expect((await h.fuReminderQueue([], admin)).reminders).toHaveLength(1)
+    pay(2, '2026-12-05', 2000); NOW = PM + 17; expect((await h.fuReminderQueue([], admin)).reminders).toEqual([]) })
   it('mark sent is recorded once, with who, and the row shows Sent', async () => {
     TODAY = '2026-12-05'; NOW = PM
     await h.fuMarkReminderSent(['u2', cid, 1], admin); expect(await h.fuMarkReminderSent(['u2', cid, 1], admin)).toMatchObject({ already: true })
     expect(T.tables.fu_reminders).toHaveLength(1); const q = (await h.fuReminderQueue([], admin)).reminders[0]; expect(q).toMatchObject({ sent: true, sentBy: 'Principal' })
     expect((await wf('Bala')).reminder).toMatchObject({ stage: 1, sent: true }) })
-  it('Monday 5 PM: reminder 2 is a separate, unsent item', async () => {
+  it('Monday 4:30 PM: reminder 2 is a separate, unsent item', async () => {
     TODAY = '2026-12-05'; NOW = PM; await h.fuMarkReminderSent(['u2', cid, 1], admin)
     TODAY = '2026-12-07'; const q = (await h.fuReminderQueue([], admin)).reminders; expect(q[0]).toMatchObject({ stage: 2, sent: false }) })
   it('after the grace period the student leaves the queue and goes to the teacher', async () => { TODAY = '2026-12-08'; NOW = AM; expect((await h.fuReminderQueue([], admin)).reminders).toEqual([]) })

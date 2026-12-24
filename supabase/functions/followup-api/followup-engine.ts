@@ -405,13 +405,13 @@ export interface ClassifyInput {
 export const RETRY_DAYS = 2;
 export const NOANS_HOLD_DAYS = 3;     // teacher is not asked to call for this many days after the administrator sends the no-answer notice
 const istDay = (iso: any) => new Date(Date.parse(S(iso)) + 330 * 60000).toISOString().slice(0, 10);
-export const REMINDER_MIN = 17 * 60;    // 5 PM
+export const REMINDER_MIN = 16 * 60 + 30;    // 4:30 PM
 
 // Working days = every day except Sundays and school holidays.
 export function isWorkingDay(iso: string, hol: Set<string>): boolean { return new Date(isoToUtc(iso)).getUTCDay() !== 0 && !hol.has(iso); }
 export function nextWorkingDay(iso: string, hol: Set<string>): string { let d = addDays(iso, 1); for (let i = 0; i < 60 && !isWorkingDay(d, hol); i++) d = addDays(d, 1); return d; }
 
-/** Grace period after a promised payment date. Day P: waiting; from 5 PM on P: reminder 1; from 5 PM on the next working day: reminder 2;
+/** Grace period after a promised payment date. Day P: waiting; from 4:30 PM on P: reminder 1; from 4:30 PM on the next working day: reminder 2;
  *  from the working day after that the teacher is asked to call. Returns null once the teacher should call. */
 export function graceFor(promised: string, today: string, nowMin: number, hol: Set<string>) {
   const d1 = nextWorkingDay(promised, hol), d2 = nextWorkingDay(d1, hol);
