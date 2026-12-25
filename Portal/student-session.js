@@ -21,12 +21,13 @@
       var e = new Error((j && j.error) || UNAVAILABLE); e.signedOut = /sign in again/i.test(e.message); throw e;
     });
   }
-  function signIn(id, password) {
-    if (!String(id || "").trim()) return Promise.reject(new Error("Please enter the student ID."));
+  function save(r) { localStorage.setItem(KEY, JSON.stringify({ token: r.token, name: r.profile.name, id: r.profile.id, mustChange: !!r.mustChange, children: r.children })); return r; }
+  function signIn(phone, password) {
+    if (!String(phone || "").trim()) return Promise.reject(new Error("Please enter your mobile number."));
     if (!password) return Promise.reject(new Error("Please enter your password."));
-    return call("spLogin", [String(id).trim(), password]).then(function (r) { localStorage.setItem(KEY, JSON.stringify({ token: r.token, name: r.profile.name })); return r; });
+    return call("spLogin", [String(phone).trim(), password]).then(save);
   }
-  window.StudentSession = { get: get, clear: clear, call: call, signIn: signIn };
+  window.StudentSession = { get: get, clear: clear, call: call, signIn: signIn, save: save };
 
   /* login page: someone already signed in on this phone can carry on without typing again */
   var field = document.getElementById("studentField"), s = field && get();

@@ -1,4 +1,4 @@
-// Student / Parent portal. School records are only read; the one thing it saves is a parent's own message (app.parent_feedback). Every answer is about the one student named inside the signed session token; no function accepts a
+// Student / Parent portal. School records are only read; it saves only a parent's own message (app.parent_feedback) and the parent logins (app.parent_logins). Every answer is about the one student named inside the signed session token; no function accepts a
 // student ID, class or name from the browser. These tokens are separate from staff sessions, so they open nothing in any other API.
 import { feeYears, yearShift } from "./student-fees.ts";
 
@@ -43,7 +43,7 @@ function better(a: any, b: any) {   // the same mark saved twice: a real mark be
 const PRIMARY_TIMES = [["09:20", "10:00"], ["10:00", "10:40"], ["10:50", "11:30"], ["11:30", "12:10"], ["12:55", "13:35"], ["13:35", "14:15"], ["14:25", "15:15"], ["15:15", "16:05"]];
 const HIGH_TIMES = [["09:05", "09:50"], ["09:50", "10:30"], ["10:35", "11:15"], ["11:15", "11:55"], ["11:55", "12:40"], ["13:20", "14:05"], ["14:05", "14:45"], ["14:50", "15:30"], ["15:30", "16:30"]];
 
-/* ---- signed session token: <student_uuid>.<expiry>.<signature> ---- */
+/* ---- signed session token: <mobile>.<expiry>.<password version>.<chosen student_uuid>.<signature> ---- */
 const enc = new TextEncoder();
 async function sign(secret: string, text: string) {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -51,8 +51,18 @@ async function sign(secret: string, text: string) {
 }
 const same = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; };
 
-const SIGN_IN_AGAIN = "Please sign in again.", BAD_LOGIN = "Student ID or password is not correct.";
-const SESSION_DAYS = 7, MAX_TRIES = 8, TRY_WINDOW = 10 * 60000;
+const SIGN_IN_AGAIN = "Please sign in again.", BAD_LOGIN = "Mobile number or password is not correct.", TOO_MANY = "Too many attempts. Please wait 10 minutes and try again.";
+const SESSION_DAYS = 7, MAX_TRIES = 8, TRY_WINDOW = 10 * 60000, TEMP_DAYS = 7;
+
+/* ---- passwords are kept only as salted PBKDF2 hashes: <rounds>:<salt>:<hash> ---- */
+const ROUNDS = 100000, hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+async function pbkdf(pw: string, salt: string, iterations: number) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
+  return hex(new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations }, key, 256)));
+}
+async function makeHash(pw: string) { const salt = hex(crypto.getRandomValues(new Uint8Array(16))); return ROUNDS + ":" + salt + ":" + await pbkdf(pw, salt, ROUNDS); }
+async function matches(pw: string, stored: string) { const [n, salt, h] = S(stored).split(":"); return !!h && same(await pbkdf(pw, salt, Number(n)), h); }
+function sixDigits() { const a = new Uint32Array(1); do crypto.getRandomValues(a); while (a[0] >= 4294800000); return String(100000 + a[0] % 900000); }
 
 const KINDS = ["Complaint", "Suggestion", "Other"], MAX_TEXT = 2000, MAX_PER_DAY = 5;
 
@@ -67,42 +77,86 @@ export function createStudentService(rawDb: any, opt: Options) {
   const year = async () => S((await rows(from("academic_years", "year_code,is_current").eq("is_current", true), "the academic year"))[0]?.year_code) || "2026-27";
   const startOf = (y: string) => y.slice(0, 4) + "-06-01";
 
-  /* active student = active in Student Management AND studying (not left) this academic year */
-  async function active(col: "student_id" | "student_uuid", value: string) {
-    if (!value) return null;
-    const [st, y] = await Promise.all([rows(from("students", "student_uuid,student_id,admission_number,name,father_name,mother_name,phone1,is_active").eq(col, value), "the student"), year()]);
-    if (st.length !== 1 || st[0].is_active !== true) return null;
-    const enr = (await rows(from("student_enrollments", "class,academic_year,leaving_date,roll_number").eq("student_uuid", st[0].student_uuid).eq("academic_year", y), "the class")).filter((e) => !e.leaving_date);
-    if (!enr.length || !S(enr[0].class)) return null;
-    return { ...st[0], cls: S(enr[0].class), roll: S(enr[0].roll_number), year: y };
+  const mobile = (v: any) => { const d = S(v).replace(/\D/g, ""); return d.length >= 10 ? d.slice(-10) : ""; };
+  const fatherKey = (s: any) => S(s.father_name).toLowerCase().replace(/[^\p{L}\p{M}]/gu, "");
+
+  /* active student = active in Student Management AND studying (not left) this academic year. Without a number: all of them. */
+  async function activeKids(phone = "") {
+    const q = from("students", "student_uuid,student_id,admission_number,name,father_name,mother_name,phone1,is_active").eq("is_active", true);
+    const [st, y] = await Promise.all([rows(phone ? q.in("phone1", [phone, "0" + phone, "91" + phone, "+91" + phone]) : q, "the student"), year()]);
+    if (!st.length) return [];
+    const e = from("student_enrollments", "student_uuid,class,academic_year,leaving_date,roll_number").eq("academic_year", y);
+    const enr = new Map((await rows(phone ? e.in("student_uuid", st.map((s) => s.student_uuid)) : e, "the class")).filter((x) => !x.leaving_date && S(x.class)).map((x) => [x.student_uuid, x]));
+    return st.filter((s) => enr.has(s.student_uuid)).map((s): any => { const x: any = enr.get(s.student_uuid); return { ...s, cls: S(x.class), roll: S(x.roll_number), year: y }; })
+      .sort((a, b) => S(a.student_id) < S(b.student_id) ? -1 : 1);
+  }
+  /* A login opens the children the office gave it for, and later admissions with the same number and the same father's name.
+     Anyone else with that number stays closed until the office confirms: a wrongly typed number must not show another family's child. */
+  function allowed(acct: any, kids: any[]) {
+    const linked = kids.filter((k) => (acct.students || []).includes(k.student_uuid)), fathers = new Set(linked.map(fatherKey).filter(Boolean));
+    return kids.filter((k) => linked.includes(k) || fathers.has(fatherKey(k)));
   }
   const publicProfile = (s: any) => ({ id: s.student_id, name: S(s.name), className: className(s.cls), roll: s.roll, year: s.year, father: S(s.father_name), mother: S(s.mother_name), admissionNo: S(s.admission_number) });
 
-  /* ---- sign in: the password is the father's mobile number in Student Management ---- */
-  const mobile = (v: any) => { const d = S(v).replace(/\D/g, ""); return d.length >= 10 ? d.slice(-10) : ""; };
+  /* ---- wrong payroll passwords ---- */
   const tries = new Map<string, number[]>();
   /** Runs a check and counts the failures: 8 wrong answers for one key close it for 10 minutes. */
   async function guarded<T>(key: string, check: () => Promise<T | null>, wrong: string): Promise<T> {
     const recent = (tries.get(key) || []).filter((t) => now() - t < TRY_WINDOW);
-    if (recent.length >= MAX_TRIES) throw new Error("Too many attempts. Please wait 10 minutes and try again.");
+    if (recent.length >= MAX_TRIES) throw new Error(TOO_MANY);
     const ok = await check();
     if (!ok) { if (tries.size > 5000) tries.clear(); tries.set(key, [...recent, now()]); throw new Error(wrong); }
     tries.delete(key); return ok;
   }
-  async function login(idIn: any, pwIn: any) {
-    const id = S(idIn).toUpperCase().slice(0, 20), pw = S(pwIn).slice(0, 100);
+
+  /* ---- parent logins: the registered mobile number, one for all the children of the family ---- */
+  const iso8 = (t: number) => new Date(t).toISOString(), at = (v: any) => v ? Date.parse(v) : 0;
+  const account = async (phone: string) => (await rows(from("parent_logins", "phone,pass_hash,must_change,temp_expires,version,fails,locked_until,students").eq("phone", phone), "the login"))[0] || null;
+  async function save(acct: any, patch: any) {   // only if nobody else changed this login in between
+    const { data, error } = await rawDb.from("parent_logins").update(patch).eq("phone", acct.phone).eq("version", acct.version).eq("fails", acct.fails).select("phone");
+    if (error || !data || !data.length) throw new Error("Please try again.");
+    Object.assign(acct, patch);
+  }
+  /** Each try is counted in the database before the password is looked at, so many tries at once cannot slip through: 8 wrong ones close the login for 10 minutes. */
+  async function tryPassword(acct: any, pw: string) {
+    if (at(acct.locked_until) > now()) throw new Error(TOO_MANY);
+    const n = (acct.locked_until ? 0 : Number(acct.fails) || 0) + 1;
+    await save(acct, { fails: n, locked_until: n >= MAX_TRIES ? iso8(now() + TRY_WINDOW) : null });
+    return matches(pw, acct.pass_hash);
+  }
+  async function session(acct: any, kids: any[], kid: any) {
+    const body = [acct.phone, now() + SESSION_DAYS * 86400000, acct.version, kid.student_uuid].join(".");
+    return { token: body + "." + await sign(opt.secret, body), mustChange: !!acct.must_change, children: kids.length, profile: publicProfile(kid) };
+  }
+  async function login(phoneIn: any, pwIn: any) {
+    const phone = mobile(S(phoneIn).slice(0, 20)), pw = S(pwIn).slice(0, 100);
     if (!opt.secret) throw new Error("Student sign-in is not enabled yet.");
-    if (!/^[PST][0-9A-Z-]{2,19}$/.test(id) || !pw) throw new Error(BAD_LOGIN);
-    const s = await guarded(id, async () => { const x = await active("student_id", id), m = mobile(x?.phone1); return x && m && same(mobile(pw), m) ? x : null; }, BAD_LOGIN);
-    const body = s.student_uuid + "." + (now() + SESSION_DAYS * 86400000);
-    return { token: body + "." + await sign(opt.secret, body), profile: publicProfile(s) };
+    if (!phone || !pw) throw new Error(BAD_LOGIN);
+    const acct = await account(phone);
+    if (!acct) { await pbkdf(pw, "none", ROUNDS); throw new Error(BAD_LOGIN); }   // same time as a wrong password
+    if (!await tryPassword(acct, pw)) throw new Error(BAD_LOGIN);
+    if (acct.must_change && at(acct.temp_expires) <= now()) throw new Error("This first-time password has expired. Please ask the school for a new one.");
+    const kids = allowed(acct, await activeKids(phone));
+    if (!kids.length) throw new Error(BAD_LOGIN);
+    await save(acct, { fails: 0, locked_until: null, last_login_at: iso8(now()) });
+    return session(acct, kids, kids[0]);
   }
   async function who(token: any) {
-    const p = S(token).split(".");
-    if (p.length !== 3 || !opt.secret || !same(p[2], await sign(opt.secret, p[0] + "." + p[1])) || !(Number(p[1]) > now())) throw new Error(SIGN_IN_AGAIN);
-    const s = await active("student_uuid", p[0]);
-    if (!s) throw new Error(SIGN_IN_AGAIN);
-    return s;
+    const p = S(token).split("."), sig = p.pop() || "";
+    if (p.length !== 4 || !opt.secret || !same(sig, await sign(opt.secret, p.join("."))) || !(Number(p[1]) > now())) throw new Error(SIGN_IN_AGAIN);
+    const [acct, all] = await Promise.all([account(p[0]), activeKids(p[0])]);
+    const kids = acct && String(acct.version) === p[2] ? allowed(acct, all) : [], kid = kids.find((k) => k.student_uuid === p[3]);
+    if (!kid) throw new Error(SIGN_IN_AGAIN);
+    return { acct, kids, kid };
+  }
+  async function setPassword(me: any, nextIn: any, currentIn: any) {
+    const { acct, kids, kid } = me, next = S(nextIn);
+    if (next.length < 6 || next.length > 64) throw new Error("Please choose a password of at least 6 letters or numbers.");
+    if (next.includes(acct.phone) || /^(.)\1+$/.test(next) || "01234567890".includes(next) || "09876543210".includes(next)) throw new Error("That password is too easy to guess. Please choose another one.");
+    if (!acct.must_change && !await tryPassword(acct, S(currentIn).slice(0, 100))) throw new Error("Your present password is not correct.");
+    if (await matches(next, acct.pass_hash)) throw new Error("Please choose a password different from the present one.");
+    await save(acct, { pass_hash: await makeHash(next), must_change: false, temp_expires: null, version: acct.version + 1, fails: 0, locked_until: null, changed_at: iso8(now()) });
+    return session(acct, kids, kid);   // the new version signs out every other phone
   }
 
   /* ---- holidays ---- */
@@ -244,10 +298,37 @@ export function createStudentService(rawDb: any, opt: Options) {
       return { ok: true };
     },
   };
+  /* The office side of the logins: Management with Student Management. Passwords can be replaced but never read. */
+  const needsConfirm = (acct: any, kids: any[]) => acct && kids.some((k) => (acct.students || []).includes(k.student_uuid)) ? allowed(acct, kids).length < kids.length : new Set(kids.map(fatherKey)).size > 1;
+  const loginHandlers: Record<string, (args: any[], admin: any) => Promise<any>> = {
+    async plList() {
+      const [kids, accts] = await Promise.all([activeKids(), rows(from("parent_logins", "phone,must_change,temp_expires,locked_until,students,issued_at,issued_by,changed_at,last_login_at"), "logins")]);
+      const by = new Map(accts.map((a) => [a.phone, a])), groups = new Map<string, any[]>(), noPhone: any[] = [];
+      const show = (k: any) => ({ name: S(k.name), className: className(k.cls), studentId: S(k.student_id), father: S(k.father_name) });
+      for (const k of kids) { const p = mobile(k.phone1); if (!p) noPhone.push(show(k)); else groups.set(p, [...(groups.get(p) || []), k]); }
+      return { noPhone, families: [...groups].map(([phone, ks]) => { const a: any = by.get(phone); return { phone, children: ks.map(show), confirm: needsConfirm(a, ks),
+        status: !a ? "none" : !a.must_change ? "own" : at(a.temp_expires) <= now() ? "expired" : "first", locked: !!a && at(a.locked_until) > now(), issuedAt: a?.issued_at || null, issuedBy: S(a?.issued_by), changedAt: a?.changed_at || null, lastLogin: a?.last_login_at || null }; }) };
+    },
+    async plIssue(a, admin) {
+      const phone = mobile(a[0]), kids = phone ? await activeKids(phone) : [];
+      if (!kids.length) throw new Error("No current student has this mobile number.");
+      const old = await account(phone);
+      if (needsConfirm(old, kids) && a[1] !== true) throw new Error("The children with this number have different father names. Please confirm that they are one family.");
+      const code = sixDigits();
+      const { error } = await rawDb.from("parent_logins").upsert({ phone, pass_hash: await makeHash(code), must_change: true, temp_expires: iso8(now() + TEMP_DAYS * 86400000), version: (old?.version || 0) + 1, fails: 0, locked_until: null, students: kids.map((k) => k.student_uuid), issued_at: iso8(now()), issued_by: S(admin.name), changed_at: null }, { onConflict: "phone" });
+      if (error) throw new Error("Could not create the password. Please try again.");
+      return { phone, code, days: TEMP_DAYS };
+    },
+  };
   async function adminCall(fn: string, args: any[], admin: any) {
-    if (!Object.prototype.hasOwnProperty.call(adminHandlers, fn)) throw new Error("Unknown function");
+    const has = (o: any) => Object.prototype.hasOwnProperty.call(o, fn);
+    if (!has(adminHandlers) && !has(loginHandlers)) throw new Error("Unknown function");
     if (!admin || admin.is_active === false) throw new Error("Not signed in or session expired.");
     if (S(admin.role) !== "Management") throw new Error("Management only.");
+    if (has(loginHandlers)) {
+      if (admin.permissions?.["Student Management"] === false) throw new Error("You do not have access to Student Management.");
+      return loginHandlers[fn](args, admin);
+    }
     const expected = S(opt.adminPassword); if (!expected) throw new Error("Payroll module password has not been configured.");
     await guarded("admin:" + S(admin.name), async () => same(S(args[0]), expected) || null, "Incorrect payroll password.");
     return adminHandlers[fn](args.slice(1), admin);
@@ -266,8 +347,17 @@ export function createStudentService(rawDb: any, opt: Options) {
   /** The only entry point: everything except signing in needs a valid student token. */
   async function call(fn: string, args: any[], token: string) {
     if (fn === "spLogin") return login(args[0], args[1]);
-    if (!Object.prototype.hasOwnProperty.call(handlers, fn)) throw new Error("Unknown function");
-    return handlers[fn](args, await who(token));
+    const own = Object.prototype.hasOwnProperty.call(handlers, fn);
+    if (!own && fn !== "spSetPassword" && fn !== "spSwitch") throw new Error("Unknown function");
+    const me = await who(token);
+    if (fn === "spSetPassword") return setPassword(me, args[0], args[1]);
+    if (me.acct.must_change) throw new Error("Please choose your own password first.");
+    if (fn === "spSwitch") {   // only among the children of this login
+      const kid = me.kids.find((k) => S(k.student_id) === S(args[0])); if (!kid) throw new Error("This student is not part of your login.");
+      return session(me.acct, me.kids, kid);
+    }
+    const out = await handlers[fn](args, me.kid);
+    return fn === "spHome" ? { ...out, family: me.kids.map((k) => ({ id: S(k.student_id), name: S(k.name), className: className(k.cls) })) } : out;
   }
-  return { call, adminCall, functions: ["spLogin", ...Object.keys(handlers)], adminFunctions: Object.keys(adminHandlers) };
+  return { call, adminCall, functions: ["spLogin", "spSetPassword", "spSwitch", ...Object.keys(handlers)], adminFunctions: [...Object.keys(adminHandlers), ...Object.keys(loginHandlers)] };
 }

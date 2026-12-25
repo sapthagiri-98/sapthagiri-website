@@ -40,6 +40,6 @@ Not reproduced: every other module's backend (attendance, homework, fees ledger,
 ## Student / Parent portal
 
 - Pages: `Portal/student.html`, `student.js`, `student.css`, `student-session.js`. Service: `supabase/functions/student-portal-api/`.
-- Sign-in: student ID and the father's mobile number (`students.phone1`). Only students who are active and have not left. The student is taken only from the signed token; staff and student sessions cannot be used in place of each other.
+- Sign-in: the registered mobile number (`students.phone1`) and the parent's own password (`app.parent_logins`, hashes only). One login opens all active children with that number; children with a different father's name need a confirmation on `Portal/parent-logins.html`, where Management creates the 6-digit first-time password (valid 7 days, must be changed). Staff and student sessions cannot be used in place of each other.
 - School records are only read. Parents' messages are saved in `app.parent_feedback` and shown on `Portal/parent-feedback.html`: Management login plus the payroll password, checked on the server on every call.
 - Preview: IDs and passwords are in the yellow box on the preview login page. Data: `scripts/student-synthetic.ts`. `STUDENT_NOW=2026-12-23T05:00:00Z` shows the pages as on another day.

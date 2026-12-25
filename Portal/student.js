@@ -44,7 +44,7 @@
   var PAGES = {
     home: ["Home", "home"], attendance: ["Attendance", "event_available"], diary: ["Diary", "menu_book"], exams: ["Exams", "edit_note"], fees: ["Fees", "account_balance_wallet"],
     timetable: ["Timetable", "schedule"], holidays: ["Holidays", "beach_access"], feedback: ["Feedback", "forum"], profile: ["Profile", "person"]
-  }, TABS = ["home", "attendance", "diary", "exams", "fees"], state = {};
+  }, LIST = Object.keys(PAGES), TABS = ["home", "attendance", "diary", "exams", "fees"], state = {};
 
   function classRow(p, on) { return '<div class="slot' + (on ? " on" : "") + '"><time><b>' + clock(p.start) + "</b>to " + clock(p.end) + '</time><div class="grow"><b>' + esc(p.subject) + "</b>" + (p.teacher ? '<div class="muted">' + esc(p.teacher) + "</div>" : "") + "</div>" + (on ? '<span class="pill bad">Now</span>' : "") + "</div>"; }
   function homework(e) { var none = /^no\s*(home\s*work|hw)\.?$/i.test(e.text.trim()); return '<div class="hw' + (none ? " none" : "") + '"><h4>' + esc(e.subject) + "</h4><p>" + esc(none ? "No homework" : e.text) + "</p></div>"; }
@@ -60,7 +60,8 @@
     home: function () {
       return load("spHome").then(function (d) {
         var p = d.profile, a = d.holiday && !d.attendance.today ? ["t-off", "beach_access", title(d.holiday.reason), "No school today"] : attendanceWord(d.attendance.today);
-        var h = '<section class="hero"><h2>' + esc(p.name) + "</h2><p>" + esc(p.className) + (p.roll ? " · Roll no. " + esc(p.roll) : "") + " · " + day(d.today, true) + '</p></section><div class="stack">';
+        var fam = d.family || [];
+        var h = '<section class="hero">' + (fam.length > 1 ? '<div class="kids" role="group" aria-label="Choose a child">' + fam.map(function (k) { return '<button data-kid="' + esc(k.id) + '" aria-pressed="' + (k.id === p.id) + '">' + esc(title(k.name)) + "<small>" + esc(k.className) + "</small></button>"; }).join("") + "</div>" : "") + '<h2>' + esc(p.name) + "</h2><p>" + esc(p.className) + (p.roll ? " · Roll no. " + esc(p.roll) : "") + " · " + day(d.today, true) + '</p></section><div class="stack">';
         h += '<a class="card today ' + a[0] + '" href="#attendance">' + icon(a[1]) + "<span><b>" + esc(a[2]) + '</b><span class="muted">' + esc(a[3]) + "</span></span></a>";
         h += '<div class="two"><a class="card stat" href="#attendance"><span class="cap">Attendance</span><b class="num">' + (d.attendance.percent == null ? "–" : d.attendance.percent + "%") + "</b><small>" + d.attendance.present + " of " + d.attendance.marked + " days</small></a>" +
           '<a class="card stat" href="#fees"><span class="cap">Fee due</span><b class="num">' + (d.fee.balance > 0 ? money(d.fee.balance) : "Nil") + "</b><small>" + (d.fee.charged || d.fee.collected ? money(d.fee.collected) + " paid" : "Fees not entered yet") + "</small></a></div>";
@@ -79,6 +80,11 @@
         h += '<section class="card"><div class="tiles">' + ["timetable", "holidays", "feedback", "profile"].map(function (k) { return '<a href="#' + k + '">' + icon(PAGES[k][1]) + PAGES[k][0] + "</a>"; }).join("") + "</div></section>";
         if (d.holidays.length) h += '<section class="card"><div class="card-h"><h3>Coming holidays</h3><a class="more" href="#holidays">All</a></div>' + holidayRows(d.holidays.slice(0, 3)) + "</section>";
         main.innerHTML = h + "</div></div></div>";
+        each("[data-kid]", function (b) { b.onclick = function () {
+          var id = b.getAttribute("data-kid"); if (id === p.id) return;
+          each("[data-kid]", function (o) { o.disabled = true; });
+          SS.call("spSwitch", [id]).then(function (r) { enter(SS.save(r)); }).catch(fail);
+        }; });
       });
     },
 
@@ -183,7 +189,7 @@
     feedback: function () {
       var kinds = [["Complaint", "Complaint"], ["Suggestion", "Suggestion"], ["Other", "Other"]], fb = state.fb || (state.fb = { kind: "Suggestion", text: "" });
       main.innerHTML = '<div class="narrow stack">' + note("Your message goes only to the school management. Teachers and other staff do not see it.") +
-        '<form class="card" id="fbForm"><div class="seg" role="group" aria-label="Type of message">' + kinds.map(function (k) { return '<button type="button" data-kind="' + k[0] + '" aria-pressed="' + (k[0] === fb.kind) + '">' + k[1] + "</button>"; }).join("") +
+        (sess.children > 1 ? '<p class="muted">Sending for <b>' + esc(title(sess.name)) + "</b>. To send for another child, change the child on the Home page.</p>" : "") + '<form class="card" id="fbForm"><div class="seg" role="group" aria-label="Type of message">' + kinds.map(function (k) { return '<button type="button" data-kind="' + k[0] + '" aria-pressed="' + (k[0] === fb.kind) + '">' + k[1] + "</button>"; }).join("") +
         '</div><label for="fbText"><b>Your message</b></label><textarea id="fbText" rows="7" maxlength="2000" placeholder="Write in any language"></textarea><p class="err" id="fbErr" role="alert"></p><button class="btn wide" id="fbSend">' + icon("send") + "Send to management</button></form></div>";
       var box = $("fbText"), send = $("fbSend"), err = $("fbErr"); box.value = fb.text;
       box.oninput = function () { fb.text = box.value; err.textContent = ""; };
@@ -203,14 +209,42 @@
     profile: function () {
       return load("spHome").then(function (d) {
         var p = d.profile, r = [["Student ID", p.id], ["Admission number", p.admissionNo], ["Class", p.className], ["Roll number", p.roll], ["Academic year", p.year], ["Father", p.father], ["Mother", p.mother]];
-        main.innerHTML = '<div class="narrow stack"><section class="card"><h2 style="font-size:20px;margin-bottom:12px">' + esc(p.name) + '</h2><div class="rows">' + r.filter(function (x) { return x[1]; }).map(function (x) { return '<div><span class="muted">' + x[0] + '</span><b style="text-align:right">' + esc(x[1]) + "</b></div>"; }).join("") + '</div></section><p class="muted">If anything here is wrong, please tell the school office' + (SCHOOL.phone ? ": " + '<a class="more" href="tel:' + esc(SCHOOL.phone) + '">' + esc(SCHOOL.phone) + "</a>" : "") + '</p><button class="btn wide" id="out">' + icon("logout") + "Sign out</button></div>";
+        main.innerHTML = '<div class="narrow stack"><section class="card"><h2 style="font-size:20px;margin-bottom:12px">' + esc(p.name) + '</h2><div class="rows">' + r.filter(function (x) { return x[1]; }).map(function (x) { return '<div><span class="muted">' + x[0] + '</span><b style="text-align:right">' + esc(x[1]) + "</b></div>"; }).join("") + '</div></section><p class="muted">If anything here is wrong, please tell the school office' + (SCHOOL.phone ? ": " + '<a class="more" href="tel:' + esc(SCHOOL.phone) + '">' + esc(SCHOOL.phone) + "</a>" : "") + '</p><a class="card pw-link" href="#password">' + icon("key") + '<b>Change password</b></a><button class="btn wide" id="out">' + icon("logout") + "Sign out</button></div>";
         $("out").onclick = signOut;
       });
+    },
+
+    password: function () {
+      var first = sess.mustChange;
+      function box(id, label, ac) { return '<label for="' + id + '"><b>' + label + '</b></label><input type="password" id="' + id + '" autocomplete="' + ac + '" maxlength="64">'; }
+      main.innerHTML = '<div class="narrow stack">' + (first ? note("Welcome. Please choose your own password. You will use it with your mobile number from now on.") : "") +
+        '<form class="card pw" id="pwForm">' + (first ? "" : box("pwOld", "Present password", "current-password")) + box("pwNew", "New password", "new-password") + '<p class="muted">At least 6 letters or numbers.</p>' + box("pwAgain", "New password again", "new-password") +
+        '<label class="tick"><input type="checkbox" id="pwShow"> Show password</label><p class="err" id="pwErr" role="alert"></p><button class="btn wide" id="pwGo">Save password</button></form>' + (first ? '<button class="more" id="pwOut">Sign out</button>' : "") + "</div>";
+      var err = $("pwErr"), go = $("pwGo");
+      $("pwShow").onchange = function () { each(".pw input:not([type=checkbox])", function (i) { i.type = $("pwShow").checked ? "text" : "password"; }); };
+      if (first) $("pwOut").onclick = signOut;
+      $("pwForm").onsubmit = function (ev) {
+        ev.preventDefault(); if (go.disabled) return;
+        var a = $("pwNew").value.trim();
+        err.textContent = !first && !$("pwOld").value ? "Please enter your present password." : a.length < 6 ? "Please choose at least 6 letters or numbers." : a !== $("pwAgain").value.trim() ? "The two new passwords are not the same." : "";
+        if (err.textContent) return;
+        go.disabled = true; go.textContent = "Saving…";
+        SS.call("spSetPassword", [a, first ? "" : $("pwOld").value.trim()]).then(function (r) {
+          SS.save(r); if (first) return enter(r);
+          sess = SS.get(); if ($("pwForm")) main.innerHTML = '<div class="narrow"><div class="card empty">' + icon("check_circle") + '<b>Password changed</b>Use the new password from now on.<p class="sp"><a class="btn" href="#home">Back to home</a></p></div></div>';
+        }).catch(function (e) { if (e.signedOut) return signOut(); if (!$("pwForm")) return; go.disabled = false; go.textContent = "Save password"; err.textContent = e.message; });
+      };
+      return Promise.resolve();
     }
   };
+  PAGES.password = ["Password", "key"];   // opened from Profile, or by itself at the first sign-in
   function holidayRows(l) { return '<div class="rows">' + l.map(function (h) { return '<div><span class="grow"><b>' + esc(title(h.reason)) + "</b>" + (h.session === "Full Day" ? "" : '<br><span class="muted">' + h.session + " only</span>") + '</span><span class="muted right">' + span(h.from, h.to) + "</span></div>"; }).join("") + "</div>"; }
 
   /* ---------------- frame ---------------- */
+  function initials() { $("avatar").textContent = String(sess.name || "").split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join("").toUpperCase(); }
+  /* start again with another child, or after the first password */
+  function enter() { sess = SS.get(); store = {}; state = {}; initials(); if (/^#?(home)?$/.test(location.hash)) show(); else location.hash = "home"; }
+  window.addEventListener("storage", function (e) { if (e.key === "sp_session") location.reload(); });   // another tab changed the child or signed out
   function signOut() { store = {}; SS.clear(); location.replace("login.html"); }
   function fail(e) {
     if (e && e.signedOut) return signOut();
@@ -220,13 +254,13 @@
   function links(keys, cur) { return keys.map(function (k) { return '<a href="#' + k + '"' + (k === cur ? ' aria-current="page"' : "") + ">" + icon(PAGES[k][1]) + "<span>" + PAGES[k][0] + "</span></a>"; }).join(""); }
   var turn = 0;
   function show() {
-    var h = location.hash.slice(1).split("/"), page = PAGES[h[0]] ? h[0] : "home", mine = ++turn;
-    $("title").textContent = PAGES[page][0]; $("back").hidden = TABS.indexOf(page) >= 0; document.title = PAGES[page][0] + " · Sapthagiri High School";
-    $("tabs").innerHTML = links(TABS, page); $("side").innerHTML = links(Object.keys(PAGES), page);
+    var h = location.hash.slice(1).split("/"), page = sess.mustChange ? "password" : PAGES[h[0]] ? h[0] : "home", mine = ++turn;
+    $("title").textContent = PAGES[page][0] + (sess.children > 1 && page !== "home" && page !== "password" ? " · " + title(sess.name).split(" ")[0] : ""); $("back").hidden = sess.mustChange || TABS.indexOf(page) >= 0; document.title = PAGES[page][0] + " · Sapthagiri High School";
+    $("tabs").innerHTML = sess.mustChange ? "" : links(TABS, page); $("side").innerHTML = sess.mustChange ? "" : links(LIST, page);
     main.innerHTML = '<div class="stack" aria-label="Loading"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>'; window.scrollTo(0, 0);
     draw[page](h[1]).then(function () { if (mine !== turn) show(); }).catch(function (e) { if (mine === turn) fail(e); });
   }
-  $("avatar").textContent = sess.name.split(/\s+/).filter(Boolean).map(function (w) { return w[0]; }).slice(0, 2).join("").toUpperCase();
+  initials();
   $("back").onclick = function () { location.hash = "home"; };
   window.addEventListener("hashchange", show);
   window.addEventListener("pageshow", function (e) { if (e.persisted && !SS.get()) location.replace("login.html"); });

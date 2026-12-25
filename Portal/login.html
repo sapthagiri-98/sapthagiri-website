@@ -46,7 +46,7 @@
             </div>
           </div>
           <div class="form-group" id="employeeField" style="display:none;"><label>Select Account</label><select id="employee"><option value="">Loading accounts…</option></select></div>
-          <div class="form-group" id="studentField" style="display:none;"><label>Student ID</label><input type="text" id="studentId" placeholder="Student ID, e.g. S202600012" autocapitalize="characters" autocomplete="username" spellcheck="false"></div>
+          <div class="form-group" id="studentField" style="display:none;"><label for="studentPhone">Father’s mobile number</label><input type="text" id="studentPhone" inputmode="tel" placeholder="10-digit number given to the school" autocomplete="username"><p style="margin:10px 0 0;font-size:13px;color:#5b6472">First time? Use the 6-digit password sent by the school. One login shows all your children.</p></div>
           <div class="form-group"><label>Password</label><input type="password" id="password" placeholder="••••••••"></div>
           <button class="btn" id="loginBtn"><i class="material-icons" style="color:#fff;">login</i> Sign In</button>
           <p id="error-msg" style="color:var(--danger);font-size:14px;display:none;margin-top:12px;font-weight:600;text-align:center;"></p>
@@ -85,11 +85,13 @@
     });
     applyType();
     function login(name,password,type){ return P.api("validateLogin",[name,password],{perf:"Login",text:"Authorizing…"}).then(function(r){ if(r&&r.success){P.Session.set({ type:type, name:r.name, role:r.role, shiftType:r.shiftType||"",campus:r.campus||"Both", permissions:r.permissions||{}, token:r.token, loginAt:Date.now() });return true;} return false; }); }
+    /* a parent often copies the whole WhatsApp message: take only the 6-digit password out of it */
+    pass.addEventListener("paste",function(e){if(typeEl.value!=="Student")return;var t=((e.clipboardData||{}).getData?e.clipboardData.getData("text"):""),m=t.length>12&&/(^|\D)(\d{6})(?!\d)/.exec(t);if(m){e.preventDefault();pass.value=m[2];}});
     function doLogin(){clearError();var t=typeEl.value,pw=pass.value;if(!pw&&t!=="Student"){showError("Please enter your password.");return;}
       btn.disabled=true;var original=btn.innerHTML;btn.innerHTML='<i class="material-icons" style="color:#fff;">sync</i> Authorizing…';var run;
       if(t==="Admin")run=login(P.CONFIG.ADMIN_USER_NAME,pw,"Admin");
       else if(t==="Employee"){var name=empSel.value;if(!name){showError("Please select an account.");btn.disabled=false;btn.innerHTML=original;return;}run=login(name,pw,"Employee");}
-      else{window.StudentSession.signIn(document.getElementById("studentId").value,pw).then(function(){location.href="student.html";}).catch(function(e){showError(e.message);btn.disabled=false;btn.innerHTML=original;});return;}
+      else{window.StudentSession.signIn(document.getElementById("studentPhone").value,pw).then(function(){location.href="student.html";}).catch(function(e){showError(e.message);btn.disabled=false;btn.innerHTML=original;});return;}
       run.then(function(ok){if(ok)location.href="dashboard.html";else showError("Invalid login details.");}).catch(function(e){showError(e&&e.message?e.message:"Login failed.");}).finally(function(){btn.disabled=false;btn.innerHTML=original;});
     }
     btn.addEventListener("click",doLogin);pass.addEventListener("keydown",function(e){if(e.key==="Enter")doLogin();});

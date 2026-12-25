@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parent Logins · Sapthagiri Portal</title>
+  <link rel="preconnect" href="https://denmdonkbmcmqfxlunpy.supabase.co" crossorigin>
+  <link rel="icon" href="../logo-mark.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700;800&family=Noto+Sans+Telugu:wght@500;600&family=Noto+Sans+Devanagari:wght@500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Icons" rel="stylesheet">
+  <link rel="stylesheet" href="portal.css">
+  <style>
+    #plRoot{max-width:960px}#plRoot h1{font-size:22px}.pl-sub{color:var(--text-muted);font-size:14px;margin-bottom:16px}
+    .pl-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}#plFind{width:100%;font-size:16px;padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:12px}
+    .pl-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--border);background:#fff;color:var(--maroon);font:600 14px var(--font);cursor:pointer;text-decoration:none}.pl-btn.main,.pl-bar button[aria-pressed=true]{background:var(--maroon);color:#fff;border-color:var(--maroon)}.pl-btn:disabled{opacity:.6}
+    .pl-card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin-bottom:10px;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.pl-card>div:first-child{flex:1 1 300px;min-width:0}
+    .pl-kid{font-size:15px}.pl-kid span,.pl-meta{font-size:13px;color:var(--text-muted)}.pl-phone{font-weight:700;font-size:16px}
+    .pl-tag{display:inline-block;border-radius:99px;padding:2px 10px;font-size:12.5px;font-weight:700;background:#eceff4;color:#475a80;margin-left:8px}.pl-tag.own{background:#dff5ea;color:#0b7a55}.pl-tag.first{background:#fff1d6;color:#8a5a00}.pl-tag.expired,.pl-tag.locked{background:#fde8e6;color:#b42318}
+    .pl-warn{background:#fff6e5;color:#7a4b00;border-radius:10px;padding:8px 12px;font-size:13.5px;margin-top:8px}.pl-err{color:#b42318;font-weight:600;font-size:14px;min-height:22px}
+    dialog.pl-dlg{border:0;border-radius:16px;padding:20px;width:min(460px,calc(100vw - 28px));margin:auto}dialog.pl-dlg::backdrop{background:rgba(20,20,30,.5)}.pl-code{font:700 34px Poppins,sans-serif;letter-spacing:6px;text-align:center;background:#f5f6fa;border-radius:12px;padding:12px;margin:12px 0;user-select:all}.pl-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.pl-dlg p{font-size:14.5px;margin:6px 0}
+  </style>
+</head>
+<body>
+  <nav class="app-mobile-nav" id="mobileNav"></nav>
+  <div class="app-body">
+    <nav class="pv2-sidebar" id="nav"></nav>
+    <main class="app-main"><div id="plRoot"></div></main>
+  </div>
+  <script src="config.js"></script>
+  <script src="portal.js"></script>
+  <script src="parent-logins.js"></script>
+</body>
+</html>
