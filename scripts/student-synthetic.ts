@@ -2,10 +2,10 @@
 // Dates follow the real calendar so the preview always looks like "today".
 import { pbkdf2Sync } from 'node:crypto'
 export const STUDENT_ACCOUNTS = [
-  { id: 'S202600091', phone: '9000000091', password: 'family-91', first: false, note: 'two children: Class 9 and Nursery' },
-  { id: 'P20260031', phone: '9000000031', password: '482913', first: true, note: 'first time: must choose a password' },
-  { id: 'T20101', phone: '9000000101', password: 'family-101', first: false, note: 'Class 10, fee due' },
-  { id: 'S202600099', phone: '9000000099', password: 'family-99', first: false, note: 'left the school, must be refused' },
+  { id: 'S202600091', phone: '9000000091', password: 'family-91', note: 'two children: Class 9 and Nursery' },
+  { id: 'P20260031', phone: '9000000031', password: '', note: 'Class 3, all paid: see Parent Logins for the password' },
+  { id: 'T20101', phone: '9000000101', password: 'family-101', note: 'Class 10, fee due' },
+  { id: 'S202600099', phone: '9000000099', password: 'family-99', note: 'left the school, must be refused' },
 ]
 const hash = (pw: string) => '1000:salt:' + pbkdf2Sync(pw, 'salt', 1000, 32, 'sha256').toString('hex')
 const add = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
@@ -21,7 +21,7 @@ export function studentSeed(today: string) {
     ['u-n1', 'P20260001', 'Diya Sample', 'Nursery', '', '3'], ['u-left', 'S202600099', 'Left Sample', '9', '8', '18'], ['u-s9b', 'S202600092', 'Other Sample', '9', '8', '8'],
   ]
   const t: Record<string, any[]> = { academic_years: [{ year_code: PY, is_current: false }, { year_code: Y, is_current: true }], fee_settings: [{ key: 'CurrentYear', value: Y }],
-    parent_logins: STUDENT_ACCOUNTS.map((a) => ({ phone: a.phone, pass_hash: hash(a.password), must_change: a.first, temp_expires: a.first ? add(today, 7) + 'T00:00:00Z' : null, version: 1, fails: 0, locked_until: null, students: people.filter((p) => p[1] === a.id).map((p) => p[0]), issued_at: today + 'T03:00:00Z', issued_by: 'Admin' })),
+    parent_logins: STUDENT_ACCOUNTS.filter((a) => a.password).map((a) => ({ phone: a.phone, pass_hash: hash(a.password), code_enc: null, must_change: false, version: 1, fails: 0, locked_until: null, issued_at: today + 'T03:00:00Z', issued_by: 'Admin', changed_at: today + 'T03:00:00Z' })),
     parent_feedback: [], students: [], student_enrollments: [], attendance_records: [], exam_plan: [], exam_marks: [], holistic_parameters: [], holistic_marks: [], homework_entries: [], hw_timetable: [], holidays: [], fee_charges: [], fee_payments: [], fee_payment_allocations: [],
     fee_types: [['OLD_DUE', 'Old Due (Opening Balance)', 0], ['STUDY_MAT', 'Study Materials Fee', 10], ['MISC', 'Miscellaneous Fee', 20], ['TUITION', 'Tuition Fee', 30], ['TRANSPORT', 'Transport Fee', 40]].map(([code, name, sort_order]) => ({ code, name, sort_order })) }
   t.holidays = [

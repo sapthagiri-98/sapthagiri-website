@@ -35,6 +35,7 @@ export function makeFuDb(seed: Record<string, Row[]> = {}) {
       }
       const m = rows.filter((r) => this.f.every((f) => f(r)))
       if (this.op === 'update') { m.forEach((r) => Object.assign(r, this.payload)); return { data: m, error: null } }
+      if (this.op === 'upsert' && Array.isArray(this.payload)) { const k = (this as any).oc; for (const n of this.payload) if (!rows.some((r) => r[k] === n[k])) rows.push({ ...n }); return { data: null, error: null } }   // ignoreDuplicates
       if (this.op === 'upsert') { const k = (this as any).oc || 'id'; const ex = rows.find((r) => r[k] === this.payload[k]); if (ex) Object.assign(ex, this.payload); else rows.push({ ...this.payload }); return { data: null, error: null } }
       let out = m.map((r) => ({ ...r }))
       if (this.ord) { const [k, desc] = this.ord; out.sort((a, b) => (String(a[k] ?? '') < String(b[k] ?? '') ? -1 : 1) * (desc ? -1 : 1)) }

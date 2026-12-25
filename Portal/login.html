@@ -18,6 +18,7 @@
     .seg-opt i{font-size:21px}
     .seg-opt.active{color:#fff}
     .seg-opt:focus-visible{outline:2px solid var(--maroon,#8a1618);outline-offset:2px}
+    @media(max-width:900px){.parent-link .login-pitch{display:none}}
   </style>
 </head>
 <body>
@@ -46,7 +47,7 @@
             </div>
           </div>
           <div class="form-group" id="employeeField" style="display:none;"><label>Select Account</label><select id="employee"><option value="">Loading accounts…</option></select></div>
-          <div class="form-group" id="studentField" style="display:none;"><label for="studentPhone">Father’s mobile number</label><input type="text" id="studentPhone" inputmode="tel" placeholder="10-digit number given to the school" autocomplete="username"><p style="margin:10px 0 0;font-size:13px;color:#5b6472">First time? Use the 6-digit password sent by the school. One login shows all your children.</p></div>
+          <div class="form-group" id="studentField" style="display:none;"><label for="studentPhone">Father’s mobile number</label><input type="text" id="studentPhone" inputmode="tel" placeholder="10-digit mobile number" autocomplete="username"></div>
           <div class="form-group"><label>Password</label><input type="password" id="password" placeholder="••••••••"></div>
           <button class="btn" id="loginBtn"><i class="material-icons" style="color:#fff;">login</i> Sign In</button>
           <p id="error-msg" style="color:var(--danger);font-size:14px;display:none;margin-top:12px;font-weight:600;text-align:center;"></p>
@@ -84,6 +85,13 @@
       });
     });
     applyType();
+    /* parents: the link in their WhatsApp message ends with #<mobile number>, so the page opens on their tab with the number filled in */
+    var link = /^#(parent|\d{10})$/.exec(location.hash);
+    if (link || window.StudentSession.get()) {
+      seg.querySelector("[data-type=Student]").click();
+      if (link) document.body.classList.add("parent-link");
+      if (link && link[1] !== "parent") { document.getElementById("studentPhone").value = link[1]; pass.focus(); }
+    }
     function login(name,password,type){ return P.api("validateLogin",[name,password],{perf:"Login",text:"Authorizing…"}).then(function(r){ if(r&&r.success){P.Session.set({ type:type, name:r.name, role:r.role, shiftType:r.shiftType||"",campus:r.campus||"Both", permissions:r.permissions||{}, token:r.token, loginAt:Date.now() });return true;} return false; }); }
     /* a parent often copies the whole WhatsApp message: take only the 6-digit password out of it */
     pass.addEventListener("paste",function(e){if(typeEl.value!=="Student")return;var t=((e.clipboardData||{}).getData?e.clipboardData.getData("text"):""),m=t.length>12&&/(^|\D)(\d{6})(?!\d)/.exec(t);if(m){e.preventDefault();pass.value=m[2];}});

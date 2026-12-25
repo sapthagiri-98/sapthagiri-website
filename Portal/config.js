@@ -307,7 +307,7 @@ window.PORTAL_CONFIG = {
   /* Student / Parent portal (student.html): its own sessions, separate from staff logins. PF = Parent Feedback and Parent Logins pages for the management. */
   SUPABASE_SP_BASE:
     "https://denmdonkbmcmqfxlunpy.supabase.co/functions/v1/student-portal-api",
-  SUPABASE_PF_FNS: ["pfList", "pfMarkRead", "plList", "plIssue"],
+  SUPABASE_PF_FNS: ["pfList", "pfMarkRead", "plList", "plSet", "plUnlock", "plSent"],
 
   /* FLN Audit: Foundational Literacy and Numeracy, Nursery to Class 9 */
   SUPABASE_FLN_BASE:
