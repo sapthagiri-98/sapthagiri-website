@@ -3,12 +3,16 @@
 (function () {
   "use strict";
   var P = window.Portal, session = P.bootPage("parentlogin"); if (!session) return;
-  var root = document.getElementById("plRoot"), esc = P.esc, data = null, view = "all", find = "", showAll = false, seen = {};
+  var root = document.getElementById("plRoot"), esc = P.esc, data = null, view = "all", find = "", cls = "", showAll = false, seen = {};
   var VIEWS = [["all", "All"], ["send", "To send"], ["sent", "Sent"], ["in", "Signed in"]];
   function icon(n) { return '<i class="material-icons" aria-hidden="true">' + n + "</i>"; }
   function when(t) { return new Date(t).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" }); }
   function state(f) { return f.lastLogin ? "in" : f.sentAt ? "sent" : "send"; }
   function hit(f) { var q = find.trim().toLowerCase(); return !q || (f.phone + " " + f.children.map(function (c) { return c.name + " " + c.studentId + " " + c.father + " " + c.className; }).join(" ")).toLowerCase().indexOf(q) >= 0; }
+  /* a family is listed under the class of each of its children */
+  function inClass(f) { return !cls || f.children.some(function (c) { return c.className === cls; }); }
+  function rank(c) { var i = ["Nursery", "LKG", "UKG"].indexOf(c); return i >= 0 ? i : 10 + (parseInt(c.replace(/\D/g, ""), 10) || 50); }
+  function classes() { var n = {}; data.families.forEach(function (f) { f.children.forEach(function (c) { n[c.className] = 1; }); }); return Object.keys(n).sort(function (a, b) { return rank(a) - rank(b); }); }
   function family(phone) { return data.families.filter(function (f) { return f.phone === phone; })[0]; }
 
   function load() {
@@ -17,10 +21,11 @@
     });
   }
   function render() {
-    root.innerHTML = '<div class="pl-head"><h1>Parent Logins</h1><button class="pl-btn" id="plAll">' + icon(showAll ? "visibility_off" : "visibility") + (showAll ? "Hide passwords" : "Show passwords") + '</button></div><div class="pl-find">' + icon("search") + '<input type="search" id="plFind" placeholder="Name, class or mobile number" aria-label="Search"></div><div class="pl-bar">' +
-      VIEWS.map(function (v) { return '<button data-view="' + v[0] + '" aria-pressed="' + (v[0] === view) + '">' + v[1] + " " + data.families.filter(function (f) { return v[0] === "all" || state(f) === v[0]; }).length + "</button>"; }).join("") + '</div><div id="plList"></div>' +
+    root.innerHTML = '<div class="pl-head"><h1>Parent Logins</h1><button class="pl-btn" id="plAll">' + icon(showAll ? "visibility_off" : "visibility") + (showAll ? "Hide passwords" : "Show passwords") + '</button></div><div class="pl-row"><select id="plClass" aria-label="Class"><option value="">All classes</option>' + classes().map(function (c) { return "<option" + (c === cls ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + '</select><div class="pl-find">' + icon("search") + '<input type="search" id="plFind" placeholder="Name or mobile" aria-label="Search"></div></div><div class="pl-bar">' +
+      VIEWS.map(function (v) { return '<button data-view="' + v[0] + '" aria-pressed="' + (v[0] === view) + '">' + v[1] + " " + data.families.filter(function (f) { return inClass(f) && (v[0] === "all" || state(f) === v[0]); }).length + "</button>"; }).join("") + '</div><div id="plList"></div>' +
       (data.noPhone.length ? '<div class="pl-note"><b>No mobile number:</b> ' + data.noPhone.map(function (c) { return esc(c.name) + " (" + esc(c.className) + ")"; }).join(", ") + "</div>" : "");
     var f = document.getElementById("plFind"); f.value = find; f.oninput = function () { find = f.value; list(); };
+    document.getElementById("plClass").onchange = function () { cls = this.value; render(); };
     document.getElementById("plAll").onclick = function () { showAll = !showAll; seen = {}; render(); };
     Array.prototype.forEach.call(root.querySelectorAll("[data-view]"), function (b) { b.onclick = function () { view = b.getAttribute("data-view"); render(); }; });
     list();
@@ -33,7 +38,7 @@
     return m.join(" · ");
   }
   function list() {
-    var l = data.families.filter(function (f) { return (find.trim() || view === "all" || state(f) === view) && hit(f); }), el = document.getElementById("plList");
+    var l = data.families.filter(function (f) { return inClass(f) && (find.trim() || view === "all" || state(f) === view) && hit(f); }), el = document.getElementById("plList");
     el.innerHTML = l.length ? l.map(function (f) {
       var on = showAll !== !!seen[f.phone], d = ' data-phone="' + esc(f.phone) + '"';
       return '<article class="pl-card"><div>' + f.children.map(function (c) { return '<div class="pl-kid">' + esc(c.name) + " <span>" + esc(c.className) + "</span></div>"; }).join("") + '<div class="pl-meta">' + meta(f) + "</div></div>" +
