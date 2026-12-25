@@ -163,15 +163,32 @@
         var h = d.years.length > 1 ? '<div class="seg" style="max-width:420px">' + d.years.map(function (x) { return '<button data-year="' + esc(x.year) + '" aria-pressed="' + (x === y) + '">' + esc(x.year) + "</button>"; }).join("") + "</div>" : "";
         if (!any) { main.innerHTML = h + empty("account_balance_wallet", "Fees not entered yet", "The fee details for " + y.year + " appear here when the office enters them."); }
         else {
-          var paidPct = y.charged > 0 ? Math.min(100, y.collected / y.charged * 100) : 100;
-          h += '<div class="grid cols"><div class="stack"><section class="card big wallet"><span>' + (y.current ? "Fee due" : "Unpaid in this year") + " · " + esc(y.year) + (y.className ? " · " + esc(y.className) : "") + '</span><b class="num">' + (y.balance > 0 ? money(y.balance) : "Nil") + "</b>" + bar(paidPct) + '<div class="sum num sp"><div><b>' + money(y.charged) + "</b><span>Total fee</span></div><div><b>" + money(y.collected) + "</b><span>Paid</span></div><div><b>" + money(y.balance) + "</b><span>Balance</span></div></div></section>";
-          if (y.carriedTo) h += note("This balance was moved to " + y.carriedTo + " as Old Due. Please see " + y.carriedTo + " for what is due now; do not add the two.");
-          h += '<section class="card"><div class="card-h"><h3>Fee details</h3></div><div class="rows">' + y.heads.map(function (l) { return '<div><span class="grow"><b>' + esc(l.label) + '</b><br><span class="muted num">' + money(l.paid) + " paid of " + money(l.assigned) + '</span></span><span class="right num">' + (l.balance > 0 ? "<b>" + money(l.balance) + '</b><br><span class="muted">due</span>' : '<span class="pill good">Paid</span>') + "</span></div>"; }).join("") + "</div></section></div>";
-          h += '<div class="stack"><section class="card"><div class="card-h"><h3>Payments</h3><span class="muted">' + y.receipts.length + "</span></div>" + (y.receipts.length ? '<div class="rows">' + y.receipts.map(function (r) { return '<div><span class="grow"><b>' + (r.date ? day(r.date, true) : "Date not recorded") + '</b><br><span class="muted">Receipt ' + esc(r.receiptId) + " · " + esc(r.mode) + "<br>" + r.parts.map(function (p) { return esc(p.label) + " " + money(p.amount); }).join(", ") + '</span></span><b class="right num">' + money(r.amount) + "</b></div>"; }).join("") + "</div>" : '<p class="muted">No payments recorded in this year.</p>') + "</section>" +
-            (SCHOOL.phone ? '<section class="card"><p class="muted">Something not right? Please call the school office.</p><p class="sp"><a class="btn alt" href="tel:' + esc(SCHOOL.phone) + '">' + icon("call") + "Call " + esc(SCHOOL.phone) + "</a></p></section>" : "") + "</div></div>";
-          main.innerHTML = h;
+          var due = y.balance > 0, n = y.receipts.length, byDate = state.feeView === "date", moved = !!y.carriedTo;
+          var FEE = { OLD_DUE: ["history", "#8a5300", "#fdeecb"], STUDY_MAT: ["menu_book", "#1f56b5", "#e2ecfd"], TUITION: ["school", "#8a1618", "#fbe9e9"], TRANSPORT: ["directions_bus", "#04707f", "#d9f3f6"] };
+          function pays(l) {   // every payment made towards this fee, newest first
+            var out = [];
+            d.years.forEach(function (q) { q.receipts.forEach(function (r) { r.parts.forEach(function (x) { if (x.label === l.label && (l.code === "OLD_DUE" ? q === y : x.year === y.year)) out.push({ date: r.date, mode: r.mode, amount: x.amount }); }); }); });
+            return out.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+          }
+          function payRow(x) { return "<li>" + icon("check_circle") + '<span class="grow">' + (x.date ? day(x.date, true) : "Date not recorded") + (x.mode ? " · " + esc(x.mode) : "") + '</span><b class="num">' + money(x.amount) + "</b></li>"; }
+          /* total - paid = due, set out like a bill */
+          h += '<div class="grid cols"><div class="stack"><section class="card bill' + (due ? "" : " clear") + '"><div class="bill-h"><span>' + (!due ? "Fees " + esc(y.year) : moved ? "Unpaid in " + esc(y.year) : "To pay now") + '</span><b class="num">' + (due ? money(y.balance) : "All paid") + "</b>" + (due ? "" : icon("verified")) + '</div><dl class="num"><div><dt>Total fee, ' + esc(y.year) + "</dt><dd>" + money(y.charged) + "</dd></div><div><dt>Paid" + (n ? ", " + n + (n === 1 ? " payment" : " payments") : "") + "</dt><dd>" + (y.collected > 0 ? "− " : "") + money(y.collected) + '</dd></div><div class="tot"><dt>' + (moved ? "Unpaid" : "Due") + "</dt><dd>" + money(y.balance) + "</dd></div></dl></section>";
+          if (moved) h += '<button class="card quiet moved" data-year="' + esc(y.carriedTo) + '">' + icon("arrow_forward") + "<span>Moved to " + esc(y.carriedTo) + '<br><small>This amount is now the Old Due of ' + esc(y.carriedTo) + ". It is not extra.</small></span></button>";
+          if (SCHOOL.phone) h += '<a class="ask wide-only" href="tel:' + esc(SCHOOL.phone) + '">' + icon("call") + "Question about fees? Call " + esc(SCHOOL.phone) + "</a>";
+          h += '</div><div class="stack"><div class="seg" style="margin:0"><button data-view="fee" aria-pressed="' + !byDate + '">Each fee</button><button data-view="date" aria-pressed="' + byDate + '">Payments' + (n ? " (" + n + ")" : "") + "</button></div>";
+          if (!byDate) h += y.heads.map(function (l) {
+            var f = FEE[l.code] || ["receipt_long", "#6a35b8", "#eee6fc"], list = pays(l), open = state.feeOpen === l.code, some = open ? list : list.slice(0, 3);
+            return '<section class="card feeh"><div class="feeh-t"><span class="mark" aria-hidden="true" style="color:' + f[1] + ";background:" + f[2] + '">' + icon(f[0]) + '</span><div class="grow"><h3>' + esc(l.label) + "</h3>" + (l.code === "OLD_DUE" ? "<small>Balance from last year</small>" : "") + "</div>" + (l.balance > 0 ? '<span class="pill bad">' + (l.paid > 0 ? "Part paid" : "Not paid") + "</span>" : '<span class="pill good">Paid</span>') +
+              '</div><div class="three num"><div><small>Fee</small><b>' + money(l.assigned) + "</b></div><div><small>Paid</small><b>" + money(l.paid) + '</b></div><div class="' + (l.balance > 0 ? "due" : "nil") + '"><small>' + (moved ? "Unpaid" : "Due") + "</small><b>" + money(l.balance) + "</b></div></div>" + (l.assigned > 0 ? bar(l.paid / l.assigned * 100) : "") +
+              (list.length ? '<ul class="paid">' + some.map(payRow).join("") + "</ul>" + (list.length > some.length ? '<button class="more" data-open="' + esc(l.code) + '">Show all ' + list.length + " payments</button>" : "") : '<p class="none">No payment yet</p>') + "</section>";
+          }).join("");
+          else h += n ? '<section class="card"><ol class="recs">' + y.receipts.map(function (r) { return '<li><div class="recs-t"><b>' + (r.date ? day(r.date, true) : "Date not recorded") + '</b><b class="num">' + money(r.amount) + "</b></div>" + r.parts.map(function (x) { return '<div class="recs-p"><span>' + esc(x.label) + '</span><span class="num">' + money(x.amount) + "</span></div>"; }).join("") + "<small>" + esc(r.mode) + (r.receiptId ? " · Receipt " + esc(r.receiptId) : "") + "</small></li>"; }).join("") + "</ol></section>" : empty("receipt_long", "No payments yet", "Payments in " + y.year + " appear here.");
+          if (SCHOOL.phone) h += '<a class="ask phone-only" href="tel:' + esc(SCHOOL.phone) + '">' + icon("call") + "Question about fees? Call " + esc(SCHOOL.phone) + "</a>";
+          main.innerHTML = h + "</div></div>";
+          each("[data-view]", function (b) { b.onclick = function () { state.feeView = b.getAttribute("data-view"); draw.fees(); }; });
+          each("[data-open]", function (b) { b.onclick = function () { state.feeOpen = b.getAttribute("data-open"); draw.fees(); }; });
         }
-        each("[data-year]", function (b) { b.onclick = function () { state.feeYear = b.getAttribute("data-year"); draw.fees(); }; });
+        each("[data-year]", function (b) { b.onclick = function () { state.feeYear = b.getAttribute("data-year"); state.feeOpen = ""; window.scrollTo(0, 0); draw.fees(); }; });
       });
     },
 

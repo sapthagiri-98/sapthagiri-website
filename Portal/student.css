@@ -115,7 +115,6 @@ main.in{animation:in .28s cubic-bezier(.2,.8,.3,1)}@keyframes in{from{opacity:0;
 .week button{border:0;border-radius:18px;min-height:66px}.seg{border-radius:16px;background:#ece6e3}.seg button{border-radius:13px}.step button{border:0;border-radius:50%;box-shadow:0 1px 3px #3a141422}
 .cal button{border-radius:50%;max-height:46px;max-width:46px;margin:0 auto;background:#f3efed}.cal button small{font-size:10px}.cal span{padding-bottom:4px}
 .mk.sm{display:flex;gap:12px;align-items:center}.mk.sm>.mark{width:36px;height:36px;border-radius:12px;font-size:16px;display:grid}.mk.sm .grow>div:first-child{display:flex;justify-content:space-between;gap:10px}.mk.sm>div:first-child{display:grid}
-.wallet{background:linear-gradient(150deg,#3a2f52,#1f1830);color:#fff;padding:22px 20px}.wallet>span{font-size:14px;color:#ded6ec}.wallet>b{font-size:38px}.wallet .sum span{color:#ded6ec}.wallet .bar{background:#ffffff2e}.wallet .bar span{background:#ffb45c}
 .private{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);font-weight:500}.private i{font-size:19px;color:var(--good)}textarea,.pw input:not([type=checkbox]){border:1.5px solid #ddd5d1;border-radius:16px;background:#fcfaf9}.btn{border-radius:16px;min-height:50px}.err:empty{min-height:0;margin:14px 0 0}
 .sk{border-radius:22px;background:#ebe5e2}.sk.tall{height:190px}
 @media(min-width:900px){
@@ -123,3 +122,13 @@ main.in{animation:in .28s cubic-bezier(.2,.8,.3,1)}@keyframes in{from{opacity:0;
   .hero{margin:0 0 18px;border-radius:28px;padding:26px 30px}.hero h2{font-size:32px}.kids{margin:0 0 18px;padding:0}.lift{margin-top:0}.reel{margin:0;padding:2px 2px 14px}.side a[aria-current]{background:var(--tint);color:var(--maroon)}.tiles{max-width:none}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* fees: a bill, then one card for each fee */
+.bill{padding:0;overflow:hidden}.bill-h{position:relative;overflow:hidden;padding:20px;background:linear-gradient(150deg,#3a2f52,#1f1830);color:#fff}.bill.clear .bill-h{background:linear-gradient(150deg,#12805c,#075a40)}.bill-h span{display:block;font-size:15px}.bill-h b{display:block;font:700 38px/1.2 var(--head)}.bill-h i{position:absolute;right:-10px;bottom:-16px;font-size:104px;opacity:.16}
+.bill dl{padding:8px 20px 14px}.bill dl div{display:flex;justify-content:space-between;gap:14px;padding:10px 0;font-size:16px}.bill dt{color:var(--muted)}.bill dd{font-weight:600;white-space:nowrap}.bill .tot{border-top:2px dashed #dcd3cf;padding-top:13px;font-size:18px}.bill .tot dt{color:var(--ink);font-weight:700}.bill .tot dd{font-weight:700;color:var(--bad)}.bill.clear .tot dd{color:var(--good)}
+.moved{width:100%;text-align:left}.feeh-t{display:flex;align-items:center;gap:13px}.feeh h3{font-size:17px;font-weight:700}.feeh small{color:var(--muted)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:15px 0 2px}.three>div{padding-left:12px;border-left:1px solid var(--line)}.three>div:first-child{padding-left:0;border:0}.three small{display:block}.three b{font-size:17px;font-weight:700}.three .due b{color:var(--bad)}.three .nil b{color:var(--good)}.feeh .bar span{background:var(--good)}
+.paid{list-style:none;margin-top:13px;padding-top:5px;border-top:1px solid var(--line)}.paid li{display:flex;align-items:center;gap:9px;padding:7px 0;font-size:14.5px}.paid i{font-size:18px;color:var(--good)}.paid b{font-weight:600}.none{margin-top:12px;font-size:14px;color:var(--muted)}
+.recs{list-style:none}.recs li{padding:14px 0;border-top:1px solid var(--line)}.recs li:first-child{border:0;padding-top:0}.recs li:last-child{padding-bottom:0}.recs-t,.recs-p{display:flex;justify-content:space-between;gap:12px}.recs-t{font-size:16.5px;margin-bottom:3px}.recs-p{font-size:14.5px;color:#4d4648;padding:2px 0}.recs small{color:var(--muted)}
+.ask{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;font-weight:600;font-size:14.5px;color:var(--maroon)}.ask i{font-size:20px}.wide-only{display:none}
+@media(min-width:900px){.wide-only{display:flex}.phone-only{display:none}}
