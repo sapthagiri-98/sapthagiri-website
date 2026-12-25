@@ -14,15 +14,16 @@ import { homeHandle, teacherHandle } from './home-synthetic'
 import { flnDb } from '../Portal/tests/helpers/fln-fixtures'
 import { createFlnService } from '../supabase/functions/fln-api/fln-service'
 import { createStudentService } from '../supabase/functions/student-portal-api/student-service'
-import { studentSeed, STUDENT_ACCOUNTS, STUDENT_PASSWORD } from './student-synthetic'
+import { studentSeed, STUDENT_ACCOUNTS } from './student-synthetic'
 
 const PORTAL = path.resolve(__dirname, '../Portal')
 const PORT = Number(process.env.PORT || 8790)
 const T = makeFuDb(synthetic())
 const svc = createFollowupService(T.db, { today: () => TODAY, nowMin: () => 18 * 60 })
 const fln: any = createFlnService(flnDb().db)
+const PAYROLL_PW = 'payroll-test'
 const studentNow = () => process.env.STUDENT_NOW ? Date.parse(process.env.STUDENT_NOW) : Date.now()   // STUDENT_NOW=2026-12-23T05:00:00Z shows the student pages as on that day
-const students = createStudentService(makeFuDb(studentSeed(new Date(studentNow() + 330 * 60000).toISOString().slice(0, 10))).db, { now: studentNow, secret: crypto.randomBytes(24).toString('hex'), password: STUDENT_PASSWORD })
+const students = createStudentService(makeFuDb(studentSeed(new Date(studentNow() + 330 * 60000).toISOString().slice(0, 10))).db, { now: studentNow, secret: crypto.randomBytes(24).toString('hex'), adminPassword: PAYROLL_PW })
 const ADMIN_PW = 'admin-test', TEACHER_PW = 'teacher-test'
 const sessions = new Map<string, { name: string; role: string }>()
 const MIME: any = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.json': 'application/json' }
@@ -38,7 +39,7 @@ const TAG = 'LOCAL PREVIEW · SYNTHETIC DATA · NOT CONNECTED TO PRODUCTION'
 function banner(h: string, page = '') {
   // student.html has buttons along the bottom edge on a phone, so its label sits above the page instead
   if (page === 'student.html') return h.replace('<body>', '<body><div data-preview style="grid-column:1/3;background:#b45309;color:#fff;font:600 11px sans-serif;padding:3px 8px;text-align:center">' + TAG + '</div>')
-  const creds = page === 'login.html' ? '<details open id="testAccounts" style="position:fixed;top:56px;right:12px;z-index:99999;background:#fffbeb;border:1px solid #f59e0b;border-radius:10px;padding:10px 12px;font:12px/1.5 sans-serif;color:#78350f;max-width:300px"><summary style="cursor:pointer;font-weight:700">Synthetic test accounts</summary>Admin tab: password <code>admin-test</code><br>Staff tab: pick any teacher (e.g. Class Ten Teacher), password <code>teacher-test</code><br>Student tab: password <code>' + STUDENT_PASSWORD + '</code> with any of' + STUDENT_ACCOUNTS.map((a) => '<br><code>' + a.id + '</code> ' + a.note).join('') + '</details><script>if(innerWidth<900)document.getElementById("testAccounts").open=false</script>' : ''
+  const creds = page === 'login.html' ? '<details open id="testAccounts" style="position:fixed;top:56px;right:12px;z-index:99999;background:#fffbeb;border:1px solid #f59e0b;border-radius:10px;padding:10px 12px;font:12px/1.5 sans-serif;color:#78350f;max-width:300px"><summary style="cursor:pointer;font-weight:700">Synthetic test accounts</summary>Admin tab: password <code>admin-test</code><br>Staff tab: pick any teacher (e.g. Class Ten Teacher), password <code>teacher-test</code><br>Parent Feedback: payroll password <code>' + PAYROLL_PW + '</code><br><b>Student tab</b> (ID, password):' + STUDENT_ACCOUNTS.map((a) => '<br><code>' + a.id + '</code> <code>' + a.password + '</code> ' + a.note).join('') + '</details><script>if(innerWidth<900)document.getElementById("testAccounts").open=false</script>' : ''
   return h.replace('</body>', creds + '<div style="position:fixed;bottom:0;left:0;z-index:99999;background:#b45309;color:#fff;font:600 11px sans-serif;padding:3px 8px;border-top-right-radius:6px;opacity:.9">' + TAG + '</div></body>')
 }
 
@@ -58,6 +59,7 @@ async function handle(b: any, token: string) {
   }
   const who = sessions.get(token)
   if (!who) throw new Error('Not signed in or session expired.')
+  if (students.adminFunctions.includes(fn)) return students.adminCall(fn, a, who)
   if (fln.handlers[fn]) return fln.handlers[fn](a, { ...who, permissions: who.role === 'Management' ? {} : { 'FLN Audit': true } })
   { const h = who.role === 'Management' ? homeHandle(fn, a) : teacherHandle(fn, a); if (h !== undefined) return h }   // Management home dashboard (synthetic)
   if (FU.has(fn)) return (svc.handlers as any)[fn](a, who.role === 'Management' ? { name: 'Principal', role: 'Management' } : who)

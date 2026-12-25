@@ -1,4 +1,4 @@
-/* student.js — Student / Parent portal pages. Read only: it never sends anything except "which month" or "which report". */
+/* student.js — Student / Parent portal pages. School records are only read; the one thing sent is a parent's own message. */
 (function () {
   "use strict";
   var SS = window.StudentSession, sess = SS.get();
@@ -43,7 +43,7 @@
   /* ---------------- pages ---------------- */
   var PAGES = {
     home: ["Home", "home"], attendance: ["Attendance", "event_available"], diary: ["Diary", "menu_book"], exams: ["Exams", "edit_note"], fees: ["Fees", "account_balance_wallet"],
-    timetable: ["Timetable", "schedule"], report: ["Progress Report", "workspace_premium"], holidays: ["Holidays", "beach_access"], profile: ["Profile", "person"]
+    timetable: ["Timetable", "schedule"], holidays: ["Holidays", "beach_access"], feedback: ["Feedback", "forum"], profile: ["Profile", "person"]
   }, TABS = ["home", "attendance", "diary", "exams", "fees"], state = {};
 
   function classRow(p, on) { return '<div class="slot' + (on ? " on" : "") + '"><time><b>' + clock(p.start) + "</b>to " + clock(p.end) + '</time><div class="grow"><b>' + esc(p.subject) + "</b>" + (p.teacher ? '<div class="muted">' + esc(p.teacher) + "</div>" : "") + "</div>" + (on ? '<span class="pill bad">Now</span>' : "") + "</div>"; }
@@ -76,7 +76,7 @@
         else h += '<p class="muted">No exam dates announced.</p>';
         h += "</section>";
         if (d.latest) h += '<a class="card" href="#exams/marks"><div class="card-h"><h3>Latest marks</h3><span class="more">See subjects</span></div><b>' + esc(d.latest.label) + '</b><div class="muted num">' + d.latest.scored + " out of " + d.latest.max + " · " + d.latest.percent + "%" + (d.latest.pending ? " · " + d.latest.pending + (d.latest.pending === 1 ? " subject" : " subjects") + " still to come" : "") + "</div>" + bar(d.latest.percent) + "</a>";
-        h += '<section class="card"><div class="tiles">' + ["timetable", "report", "holidays", "profile"].map(function (k) { return '<a href="#' + k + '">' + icon(PAGES[k][1]) + PAGES[k][0] + "</a>"; }).join("") + "</div></section>";
+        h += '<section class="card"><div class="tiles">' + ["timetable", "holidays", "feedback", "profile"].map(function (k) { return '<a href="#' + k + '">' + icon(PAGES[k][1]) + PAGES[k][0] + "</a>"; }).join("") + "</div></section>";
         if (d.holidays.length) h += '<section class="card"><div class="card-h"><h3>Coming holidays</h3><a class="more" href="#holidays">All</a></div>' + holidayRows(d.holidays.slice(0, 3)) + "</section>";
         main.innerHTML = h + "</div></div></div>";
       });
@@ -129,7 +129,7 @@
 
     exams: function (sub) {
       return load("spExams").then(function (d) {
-        var marks = sub === "marks", h = '<div class="narrow"><div class="seg"><button data-go="exams" aria-pressed="' + !marks + '">Upcoming</button><button data-go="exams/marks" aria-pressed="' + marks + '">Marks</button><button data-go="report" aria-pressed="false">Progress report</button></div><div class="stack">';
+        var marks = sub === "marks", h = '<div class="narrow"><div class="seg"><button data-go="exams" aria-pressed="' + !marks + '">Upcoming</button><button data-go="exams/marks" aria-pressed="' + marks + '">Marks</button></div><div class="stack">';
         if (!marks) h += d.upcoming.length ? d.upcoming.map(function (e, i) {
           return '<details class="card"' + (i === 0 ? " open" : "") + '><summary class="exam-h"><div class="grow"><h3>' + esc(e.name) + '</h3><span class="muted">' + span(e.from, e.to) + " · " + e.papers.length + (e.papers.length === 1 ? " paper" : " papers") + '</span></div><span class="pill' + (gap(d.today, e.from) <= 7 ? " warn" : "") + '">' + when(e.from, e.to, d.today) + "</span>" + icon("expand_more") + '</summary><div class="body">' +
             e.papers.map(function (p) { return '<div class="paper"><div class="date"><b>' + +p.date.slice(8) + "</b>" + MON[+p.date.slice(5, 7) - 1].slice(0, 3) + "<br>" + DAYS[dow(p.date)].slice(0, 3) + '</div><div class="grow"><b>' + esc(p.subject) + "</b>" + (p.max ? ' <span class="muted">' + p.max + " marks</span>" : "") + (p.syllabus.length ? "<ul>" + p.syllabus.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>" : '<div class="muted">Syllabus not given yet</div>') + "</div></div>"; }).join("") + "</div></details>";
@@ -139,26 +139,6 @@
             e.papers.map(function (p) { return '<div class="mk"><div><span>' + esc(p.subject) + "</span>" + (p.absent ? '<span class="pill bad">Absent</span>' : '<span class="num"><b>' + p.scored + '</b> <span class="muted">/ ' + p.max + "</span></span>") + "</div>" + bar(p.max ? p.scored / p.max * 100 : 0) + "</div>"; }).join("") + (e.pending ? '<p class="muted sp">Marks for ' + e.pending + (e.pending === 1 ? " more subject are" : " more subjects are") + " not entered yet.</p>" : "") + "</div></details>";
         }).join("") : empty("edit_note", "No marks yet", "Marks appear here after teachers enter them.");
         main.innerHTML = h + "</div></div>";
-        each("[data-go]", function (b) { b.onclick = function () { location.hash = b.getAttribute("data-go"); }; });
-      });
-    },
-
-    report: function (bucket) {
-      return load("spReport", bucket ? [bucket] : []).then(function (d) {
-        if (!d.report) { main.innerHTML = '<div class="narrow">' + empty("workspace_premium", "No progress report yet", "It appears here when the school releases it.") + '<p class="sp"><a class="btn alt wide" href="#exams/marks">See exam marks</a></p></div>'; return; }
-        var r = d.report, C = window.ExamCalc, e = C.calculateStudent(r.student, r.bucket, r.className, { saNeedsHalving: r.halve }), n = Number(r.bucket.slice(3)) * 2;
-        var cols = e.isPrimary ? [] : e.isSA ? [["Exam", "Exam"], ["Int", "Internal"]] : [["CT1", "CT " + (n - 1)], ["CT2", "CT " + n], ["HA", "HA"], ["UT", "Unit test"]];
-        function cell(c) { return c && c.absent ? "Ab" : c && c.has && c.scored != null ? C.roundHalfStr(c.scored) : "–"; }
-        function row(s, name, cls) { return '<tr class="' + (cls || "") + '"><td>' + esc(name) + "</td>" + cols.map(function (c) { return "<td>" + cell(s.components[c[0]]) + "</td>"; }).join("") + "<td>" + s.max + "</td><td>" + (s.isAbsent && e.isPrimary ? "Ab" : s.isComplete ? C.roundHalfStr(s.scored) : "–") + "</td></tr>"; }
-        var body = Object.keys(e.subjects).map(function (k) { var s = e.subjects[k]; return row(s, k) + (s.physics ? row(s.physics, "Physics", "subrow") + row(s.biology, "Biology", "subrow") : ""); }).join("");
-        var done = e.isComplete, h = '<div class="narrow">';
-        if (d.list.length > 1) h += '<div class="seg no-print">' + d.list.map(function (b) { return '<button data-go="report/' + b.bucket + '" aria-pressed="' + (b.bucket === r.bucket) + '">' + b.bucket + "</button>"; }).join("") + "</div>";
-        h += '<div class="print-h"><img src="header-logo-web.webp" alt="Sapthagiri High School"></div><div class="stack"><section class="card"><h2 style="font-size:18px">' + esc(r.label) + '</h2><p class="muted">' + esc(r.student.name) + " · " + esc(/^\d+$/.test(r.className) ? "Class " + r.className : title(r.className)) + (r.student.roll ? " · Roll no. " + esc(r.student.roll) : "") + " · " + esc(r.student.id) + '</p><div class="sum num sp"><div><b>' + (done ? C.roundHalfStr(e.totalScored) + "/" + e.totalMax : "–") + "</b><span>Total</span></div><div><b>" + (done ? Math.round(e.percent) + "%" : "–") + "</b><span>Percentage</span></div><div><b>" + (e.isPrimary ? (r.attendance.percent == null ? "–" : r.attendance.percent + "%") : done ? (e.status === "PASSED" ? "Passed" : "Not passed") : "–") + "</b><span>" + (e.isPrimary ? "Attendance to date" : "Result") + "</span></div></div>" + (done ? "" : '<p class="sp muted">Marks are still pending in ' + esc(e.missingSubjects.join(", ")) + ".</p>") + "</section>";
-        h += '<section class="card"><div class="card-h"><h3>Marks</h3></div><div class="tbl"><table class="num"><thead><tr><th>Subject</th>' + cols.map(function (c) { return "<th>" + c[1] + "</th>"; }).join("") + "<th>Out of</th><th>Marks</th></tr></thead><tbody>" + body + "</tbody></table></div>" + (cols.length === 4 ? '<p class="muted sp">CT = class test (average of two is counted), HA = home assignment.' + (e.isSplitScience ? " Physics and Biology tests are counted at half." : "") + "</p>" : "") + "</section>";
-        if (r.holistic.some(function (x) { return x.scored != null; })) h += '<section class="card"><div class="card-h"><h3>Conduct and activities</h3></div>' + r.holistic.map(function (x) { return '<div class="mk"><div><span>' + esc(x.parameter) + '</span><span class="num"><b>' + (x.scored == null ? "–" : x.scored) + '</b> <span class="muted">/ ' + x.max + "</span></span></div>" + bar(x.scored / x.max * 100) + "</div>"; }).join("") + "</section>";
-        if (!e.isPrimary) h += '<section class="card"><div class="card-h" style="margin:0"><h3>Attendance to date</h3><b class="num">' + (r.attendance.percent == null ? "–" : r.attendance.percent + "%") + "</b></div></section>";
-        main.innerHTML = h + '<button class="btn alt wide no-print" id="print">' + icon("print") + "Print or save as PDF</button></div></div>";
-        $("print").onclick = function () { window.print(); };
         each("[data-go]", function (b) { b.onclick = function () { location.hash = b.getAttribute("data-go"); }; });
       });
     },
@@ -200,6 +180,26 @@
       });
     },
 
+    feedback: function () {
+      var kinds = [["Complaint", "Complaint"], ["Suggestion", "Suggestion"], ["Other", "Other"]], fb = state.fb || (state.fb = { kind: "Suggestion", text: "" });
+      main.innerHTML = '<div class="narrow stack">' + note("Your message goes only to the school management. Teachers and other staff do not see it.") +
+        '<form class="card" id="fbForm"><div class="seg" role="group" aria-label="Type of message">' + kinds.map(function (k) { return '<button type="button" data-kind="' + k[0] + '" aria-pressed="' + (k[0] === fb.kind) + '">' + k[1] + "</button>"; }).join("") +
+        '</div><label for="fbText"><b>Your message</b></label><textarea id="fbText" rows="7" maxlength="2000" placeholder="Write in any language"></textarea><p class="err" id="fbErr" role="alert"></p><button class="btn wide" id="fbSend">' + icon("send") + "Send to management</button></form></div>";
+      var box = $("fbText"), send = $("fbSend"), err = $("fbErr"); box.value = fb.text;
+      box.oninput = function () { fb.text = box.value; err.textContent = ""; };
+      each("[data-kind]", function (b) { b.onclick = function () { fb.kind = b.getAttribute("data-kind"); each("[data-kind]", function (o) { o.setAttribute("aria-pressed", String(o === b)); }); }; });
+      $("fbForm").onsubmit = function (ev) {
+        ev.preventDefault(); if (send.disabled) return;
+        if (!fb.text.trim()) { err.textContent = "Please write your message."; box.focus(); return; }
+        send.disabled = true; send.innerHTML = "Sending…"; err.textContent = "";
+        SS.call("spSendFeedback", [fb.kind, fb.text]).then(function () {
+          state.fb = null; if (!$("fbForm")) return;
+          main.innerHTML = '<div class="narrow"><div class="card empty">' + icon("mark_email_read") + '<b>Message sent</b>The school management will read it. Thank you.<p class="sp"><a class="btn" href="#home">Back to home</a></p></div></div>';
+        }).catch(function (e) { if (e.signedOut) return signOut(); if (!$("fbForm")) return; send.disabled = false; send.innerHTML = icon("send") + "Send to management"; err.textContent = e.message; });
+      };
+      return Promise.resolve();
+    },
+
     profile: function () {
       return load("spHome").then(function (d) {
         var p = d.profile, r = [["Student ID", p.id], ["Admission number", p.admissionNo], ["Class", p.className], ["Roll number", p.roll], ["Academic year", p.year], ["Father", p.father], ["Mother", p.mother]];
@@ -222,7 +222,7 @@
   function show() {
     var h = location.hash.slice(1).split("/"), page = PAGES[h[0]] ? h[0] : "home", mine = ++turn;
     $("title").textContent = PAGES[page][0]; $("back").hidden = TABS.indexOf(page) >= 0; document.title = PAGES[page][0] + " · Sapthagiri High School";
-    $("tabs").innerHTML = links(TABS, page === "report" ? "exams" : page); $("side").innerHTML = links(Object.keys(PAGES), page);
+    $("tabs").innerHTML = links(TABS, page); $("side").innerHTML = links(Object.keys(PAGES), page);
     main.innerHTML = '<div class="stack" aria-label="Loading"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>'; window.scrollTo(0, 0);
     draw[page](h[1]).then(function () { if (mine !== turn) show(); }).catch(function (e) { if (mine === turn) fail(e); });
   }

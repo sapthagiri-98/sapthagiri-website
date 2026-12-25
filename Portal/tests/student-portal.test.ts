@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Student / Parent portal. Synthetic data only. Fees and progress reports are compared with the real fees-api and exams-api code.
+// Student / Parent portal. Synthetic data only. Fees are compared with the real fees-api code.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -7,15 +7,16 @@ import { transformSync } from 'esbuild'
 import { makeFuDb } from './helpers/fudb'
 import { createStudentService } from '../../supabase/functions/student-portal-api/student-service'
 import { feeYears } from '../../supabase/functions/student-portal-api/student-fees'
-import { studentSeed, STUDENT_PASSWORD } from '../../scripts/student-synthetic'
+import { studentSeed, STUDENT_ACCOUNTS } from '../../scripts/student-synthetic'
 
+const PW = Object.fromEntries(STUDENT_ACCOUNTS.map((a) => [a.id, a.password])), ADMIN = { name: 'Admin', role: 'Management' }
 const TODAY = '2026-12-23', NOW = Date.parse(TODAY + 'T06:00:00Z')
 const ROOT = path.resolve(__dirname, '../..')
 function setup(change?: (t: any) => void, opt: any = {}) {
   const seed = studentSeed(TODAY); change?.(seed)
   const T = makeFuDb(seed); let now = NOW
-  const svc = createStudentService(T.db, { secret: 'test-secret', password: STUDENT_PASSWORD, now: () => now, ...opt })
-  return { T, svc, setNow: (n: number) => { now = n }, login: async (id: string) => (await svc.call('spLogin', [id, STUDENT_PASSWORD], '')).token as string }
+  const svc = createStudentService(T.db, { secret: 'test-secret', adminPassword: 'pay-pw', now: () => now, ...opt })
+  return { T, svc, setNow: (n: number) => { now = n }, login: async (id: string) => (await svc.call('spLogin', [id, PW[id]], '')).token as string }
 }
 /** Runs a real edge function file over the in-memory database. */
 function realApi(name: string, db: any) {
@@ -27,10 +28,13 @@ function realApi(name: string, db: any) {
 }
 
 describe('signing in', () => {
-  it('accepts an active student in any letter case and refuses everyone else with the same message', async () => {
+  it('uses the father’s mobile number, in the usual ways of typing it, and refuses everyone else with the same message', async () => {
     const { svc } = setup()
-    expect((await svc.call('spLogin', [' s202600091 ', STUDENT_PASSWORD], '')).profile).toMatchObject({ id: 'S202600091', className: 'Class 9' })
-    for (const [id, pw] of [['S202600091', 'wrong'], ['S202600099', STUDENT_PASSWORD], ['S999999999', STUDENT_PASSWORD], ['Admin', STUDENT_PASSWORD], ['', ''], ['S202600091', '']]) await expect(svc.call('spLogin', [id, pw], '')).rejects.toThrow('Student ID or password is not correct.')
+    for (const pw of ['9000000091', '+91 90000 00091', '09000000091']) expect((await svc.call('spLogin', [' s202600091 ', pw], '')).profile).toMatchObject({ id: 'S202600091', className: 'Class 9' })
+    for (const [id, pw] of [['S202600091', '9000000031'], ['S202600091', 'student123'], ['S202600091', '00091'], ['S202600099', '9000000099'], ['S999999999', '9000000091'], ['Admin', '9000000091'], ['', ''], ['S202600091', '']]) await expect(svc.call('spLogin', [id, pw], '')).rejects.toThrow('Student ID or password is not correct.')
+  })
+  it('refuses a student without a usable number', async () => {
+    for (const phone1 of [null, '', '12345']) { const { svc } = setup((t) => { t.students.find((x: any) => x.student_id === 'T20101').phone1 = phone1 }); for (const pw of ['12345', '9000000101', 'x']) await expect(svc.call('spLogin', ['T20101', pw], '')).rejects.toThrow('not correct') }
   })
   it('stops guessing after 8 wrong tries, even with the right password, for 10 minutes', async () => {
     const { svc, login, setNow } = setup()
@@ -38,9 +42,7 @@ describe('signing in', () => {
     await expect(login('T20101')).rejects.toThrow('Too many attempts')
     await login('P20260031'); setNow(NOW + 11 * 60000); await login('T20101')
   })
-  it('is switched off when no password or secret is configured', async () => {
-    for (const o of [{ password: '' }, { secret: '' }]) await expect(setup(undefined, o).login('T20101')).rejects.toThrow('not enabled')
-  })
+  it('is switched off without a signing key', async () => { await expect(setup(undefined, { secret: '' }).login('T20101')).rejects.toThrow('not enabled') })
   it('refuses a missing, changed, swapped or expired token, and a student who leaves loses access at once', async () => {
     const { svc, login, setNow, T } = setup(), tok = await login('S202600091'), [, exp, sig] = tok.split('.')
     for (const bad of ['', 'x', 'u-t10.' + exp + '.' + sig, 'u-s9.' + (Number(exp) + 1) + '.' + sig, 'u-s9.' + exp + '.']) await expect(svc.call('spFees', [], bad)).rejects.toThrow('sign in again')
@@ -54,17 +56,18 @@ describe('signing in', () => {
 describe('own data only, and reading only', () => {
   it('never returns another student, whatever is sent, and never writes', async () => {
     const { svc, login, T } = setup(), tok = await login('S202600091')
-    for (const fn of svc.functions.filter((f) => f !== 'spLogin')) {
-      const plain = JSON.stringify(await svc.call(fn, fn === 'spReport' ? [] : [], tok))
-      for (const other of ['Other Sample', 'S202600092', 'u-s9b', 'Charan', 'T20101', '9000000000']) expect(plain, fn).not.toContain(other)
-      if (fn !== 'spReport' && fn !== 'spDiary') expect(JSON.stringify(await svc.call(fn, ['S202600092', { studentId: 'T20101' }], tok)), fn).toBe(plain)
+    for (const fn of svc.functions.filter((f) => !['spLogin', 'spSendFeedback'].includes(f))) {
+      const plain = JSON.stringify(await svc.call(fn, [], tok))
+      for (const other of ['Other Sample', 'S202600092', 'u-s9b', 'Charan', 'T20101', '9000000']) expect(plain, fn).not.toContain(other)
+      if (fn !== 'spDiary') expect(JSON.stringify(await svc.call(fn, ['S202600092', { studentId: 'T20101' }], tok)), fn).toBe(plain)
     }
-    await expect(svc.call('spReport', ['S202600092'], tok)).rejects.toThrow('not available')
-    await expect(svc.call('constructor', [], tok)).rejects.toThrow('Unknown function')
+    for (const fn of ['constructor', 'spReport', 'pfList', 'pfMarkRead']) await expect(svc.call(fn, ['pay-pw'], tok)).rejects.toThrow('Unknown function')
     expect(T.state.writes).toEqual([]); expect(T.state.audits).toEqual([])
   })
-  it('the source has no database write', () => {
-    for (const f of ['student-service.ts', 'student-fees.ts', 'index.ts']) expect(fs.readFileSync(path.join(ROOT, 'supabase/functions/student-portal-api', f), 'utf8')).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(\s*["'{[]/)
+  it('the only table the source writes to is parent_feedback', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'supabase/functions/student-portal-api/student-service.ts'), 'utf8'), writes = src.match(/.*\.(insert|update|upsert|delete)\(.*/g)!.filter((l) => !/tries\.delete/.test(l))
+    expect(writes).toHaveLength(2); for (const l of writes) expect(l).toContain('rawDb.from("parent_feedback")')
+    for (const f of ['student-fees.ts', 'index.ts']) expect(fs.readFileSync(path.join(ROOT, 'supabase/functions/student-portal-api', f), 'utf8')).not.toMatch(/\.(insert|update|upsert|delete)\(/)
   })
   it('another student’s changed marks and payments do not move this student’s figures', async () => {
     const a = setup(), b = setup((t) => { t.exam_marks.forEach((m: any) => { if (m.student_id === 'S202600092') m.scored = 1 }); t.fee_payments.forEach((p: any) => { if (p.student_id === 'S202600092') p.amount = 1 }); t.attendance_records.forEach((r: any) => { if (r.student_uuid === 'u-s9b') r.status = 'A' }) })
@@ -108,24 +111,30 @@ describe('fees equal the office figures (fees-api)', () => {
   })
 })
 
-describe('progress report', () => {
-  it('gives the same marks as the admin report (exams-api), for each released report', async () => {
-    const { svc, login, T } = setup(), api = realApi('exams-api', T.db)
-    for (const [id, cls] of [['S202600091', '9'], ['P20260031', '3']]) for (const bucket of ['FA-1', 'SA-1']) {
-      const mine = (await svc.call('spReport', [bucket], await login(id))).report, office = (await api('progressGetClassData', [cls, bucket]))
-      const st = office.students.find((s: any) => s.id === id)
-      const values = (subjects: any) => Object.fromEntries(Object.entries(subjects).map(([k, v]: any) => [k, Object.fromEntries(Object.entries(v.cells || v).filter(([, c]: any) => c && typeof c === 'object').map(([c, x]: any) => [c, [x.has, x.value]]))]))
-      expect(mine.subjectOrder).toEqual(office.subjects); expect(values(mine.student.subjects)).toEqual(values(st.subjects))
-      for (const h of mine.holistic) expect(h.scored).toBe(st.holistic[h.parameter].value)
-    }
+describe('parent feedback', () => {
+  it('saves the message against the signed-in student and never shows it in the student portal', async () => {
+    const { svc, login, T } = setup(), tok = await login('S202600091')
+    expect(await svc.call('spSendFeedback', ['Complaint', '  <b>Bus</b> is late \n every day ', 'S202600092'], tok)).toEqual({ sent: true })
+    expect(T.tables.parent_feedback).toMatchObject([{ student_uuid: 'u-s9', class: 'Class 9', kind: 'Complaint', message: '<b>Bus</b> is late \n every day' }])
+    expect(T.state.writes).toEqual(['insert:parent_feedback'])
+    for (const fn of svc.functions.filter((f) => !['spLogin', 'spSendFeedback'].includes(f))) expect(JSON.stringify(await svc.call(fn, [], tok))).not.toContain('is late')
+    for (const [k, m] of [['Praise', 'x'], ['Other', '  '], ['Other', 'x'.repeat(2001)]]) await expect(svc.call('spSendFeedback', [k, m], tok)).rejects.toThrow('Please')
+    await expect(svc.call('spSendFeedback', ['Other', 'x'], '')).rejects.toThrow('sign in again')
   })
-  it('is hidden until the admin releases it for that class and exam', async () => {
-    const { svc, login } = setup()
-    const t = await login('T20101'); expect(await svc.call('spReport', [], t)).toEqual({ list: [], report: null })
-    await expect(svc.call('spReport', ['SA-1'], t)).rejects.toThrow('not available')
-    await expect(svc.call('spReport', ['FA-2'], await login('S202600091'))).rejects.toThrow('not available')
-    for (const value of [undefined, '', 'broken{', '[]', '{"SA-1":"9"}']) { const x = setup((s) => { s.system_settings = value === undefined ? [] : [{ key: 'StudentPortalReports', value }] }); expect((await x.svc.call('spReport', [], await x.login('S202600091'))).report).toBeNull() }
-    const all = setup((s) => { s.system_settings[0].value = '{"SA-1":["ALL"]}' }); expect((await all.svc.call('spReport', [], await all.login('T20101'))).report.bucket).toBe('SA-1')
+  it('allows 5 messages a day for each student', async () => {
+    const { svc, login, T } = setup(), tok = await login('S202600091')
+    T.tables.parent_feedback = Array.from({ length: 6 }, (_, i) => ({ id: i, student_uuid: 'u-s9', created_at: i < 5 ? '2026-12-23T0' + i + ':00:00.000Z' : '2026-12-22T10:00:00.000Z' }))
+    await expect(svc.call('spSendFeedback', ['Other', 'x'], tok)).rejects.toThrow('already sent 5'); await svc.call('spSendFeedback', ['Other', 'x'], await login('T20101'))
+  })
+  it('opens only for a Management login with the payroll password', async () => {
+    const { svc, login, T } = setup(); await svc.call('spSendFeedback', ['Suggestion', 'More library time'], await login('P20260031'))
+    for (const who of [null, { name: 'T', role: 'Teacher' }, { name: 'D', role: 'DTP' }, { ...ADMIN, is_active: false }]) for (const fn of svc.adminFunctions) await expect(svc.adminCall(fn, ['pay-pw', 1], who)).rejects.toThrow(/Management only|Not signed in/)
+    for (const pw of ['', 'wrong', undefined]) await expect(svc.adminCall('pfList', [pw], ADMIN)).rejects.toThrow('Incorrect payroll password.')
+    await expect(setup(undefined, { adminPassword: '' }).svc.adminCall('pfList', [''], ADMIN)).rejects.toThrow('not been configured')
+    const [f] = await svc.adminCall('pfList', ['pay-pw'], ADMIN); expect(f).toMatchObject({ kind: 'Suggestion', message: 'More library time', studentId: 'P20260031', phone: '9000000031', readAt: null })
+    await expect(svc.adminCall('pfMarkRead', ['wrong', f.id], ADMIN)).rejects.toThrow('Incorrect'); expect(T.tables.parent_feedback[0].read_at).toBeUndefined()
+    await svc.adminCall('pfMarkRead', ['pay-pw', f.id], ADMIN); expect((await svc.adminCall('pfList', ['pay-pw'], ADMIN))[0]).toMatchObject({ readBy: 'Admin', message: 'More library time' })
+    await expect(svc.adminCall('spFees', ['pay-pw'], ADMIN)).rejects.toThrow('Unknown function')
   })
 })
 

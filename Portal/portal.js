@@ -98,6 +98,7 @@
     if (!base && (CONFIG.SUPABASE_HT_FNS || []).indexOf(fn) >= 0) base = CONFIG.SUPABASE_HT_BASE;
     if (!base && fuFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_FU_BASE) base = CONFIG.SUPABASE_FU_BASE;
     if (!base && miFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_MI_BASE) base = CONFIG.SUPABASE_MI_BASE;
+    if (!base && (CONFIG.SUPABASE_PF_FNS || []).indexOf(fn) >= 0) base = CONFIG.SUPABASE_SP_BASE;   // Parent Feedback
     if (!base && flnFns.indexOf(fn) >= 0 && CONFIG.SUPABASE_FLN_BASE) base = CONFIG.SUPABASE_FLN_BASE;
 
     if (base) {
@@ -251,6 +252,7 @@
     { id: "studentmgmt", label: "Student Management",        icon: "badge",                  href: "student-management.html", perm: "Student Management", mgmt: true, desc: "Central student database · Admissions · Promotions" },
     { id: "usermgmt",    label: "User Management",           icon: "manage_accounts",        href: "user-management.html",    perm: "User Management", mgmt: true, desc: "Logins · Shift profiles · Campus & module access" },
     { id: "payroll", label: "Payroll Management", icon: "payments", href: "salary-management.html", perm: "Payroll Management", mgmt: true, desc: "Salary assignments · Monthly payroll · Salary slips" },
+    { id: "parentfb", label: "Parent Feedback", icon: "forum", href: "parent-feedback.html", perm: "Payroll Management", mgmt: true, desc: "Private messages from parents · Payroll password" },
     { id: "timetable", label: "Timetable Management", icon: "calendar_view_week", href: "timetable.html", perm: "Timetable Management", mgmt: true, desc: "Master class timetable · Drives Homework & Exams" },
     { id: "followup", label: "Fee Follow-up", icon: "support_agent", href: "class-followup.html", perm: "Fee Follow-up", fu: true, desc: "My class · Parent follow-up (no fee amounts)" },
     { id: "fln", label: "FLN Audit", icon: "auto_stories", href: "fln-audit.html", perm: "FLN Audit", explicit: true, desc: "Reading, writing and maths check · Nursery to Class 9" },
@@ -346,7 +348,7 @@
     var homeLink = session.role === "Management" ? '<a class="pv2-navitem ' + (activeId === "home" ? "active" : "") + '" href="dashboard.html"><i class="material-icons">space_dashboard</i><span>Dashboard</span></a>' : "";
     if (side) side.innerHTML = '<div class="pv2-sidebar-inner"><div class="pv2-sidebar-title">Portal Modules</div>' + homeLink + items.map(function (m) { return '<a class="pv2-navitem ' + (m.id === eff ? "active" : "") + '" href="' + _href(m) + '"><i class="material-icons">' + m.icon + '</i><span>' + m.label + '</span>' + (m.soon ? '<em class="pv2-soon">Soon</em>' : "") + '</a>'; }).join("") + '</div>';
     var mob = document.getElementById("mobileNav");
-    var SHORT = { home: "Home", attendance: "Attendance", homework: "Homework", schedule: "Schedule", attlog: "My Log", stafftrack: "Staff", holidays: "Holidays", syllabus: "Syllabus", exams: "Exams", examstrack: "Exam Track", fees: "Fees", feemgmt: "Fee Mgmt", studentmgmt: "Students", usermgmt: "Users", payroll: "Payroll", timetable: "Timetable", followup: "Follow-up", fln: "FLN Audit" };
+    var SHORT = { home: "Home", attendance: "Attendance", homework: "Homework", schedule: "Schedule", attlog: "My Log", stafftrack: "Staff", holidays: "Holidays", syllabus: "Syllabus", exams: "Exams", examstrack: "Exam Track", fees: "Fees", feemgmt: "Fee Mgmt", studentmgmt: "Students", usermgmt: "Users", payroll: "Payroll", parentfb: "Feedback", timetable: "Timetable", followup: "Follow-up", fln: "FLN Audit" };
     // Mobile bottom navigation: a permanent "Home" (dashboard launcher) followed
     // by the same permission-filtered modules used on desktop. No duplicate logic.
     var homeItem = '<a class="' + (activeId === "home" ? "active" : "") + '" href="dashboard.html"><i class="material-icons">home</i><span>Home</span></a>';

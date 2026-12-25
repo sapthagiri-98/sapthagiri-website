@@ -1,4 +1,4 @@
-// Student / Parent portal: READ ONLY. Every answer is about the one student named inside the signed session token; no function accepts a
+// Student / Parent portal. School records are only read; the one thing it saves is a parent's own message (app.parent_feedback). Every answer is about the one student named inside the signed session token; no function accepts a
 // student ID, class or name from the browser. These tokens are separate from staff sessions, so they open nothing in any other API.
 import { feeYears, yearShift } from "./student-fees.ts";
 
@@ -30,8 +30,6 @@ function bucketOf(name: any): string {
 const classTestNo = (name: any) => Number(/^(?:CLASS TEST|CT)[\s-]*(\d+)/i.exec(S(name))?.[1] || 0);
 function normSubject(s: any) { const t = S(s); return /^math/i.test(t) ? "Maths" : /^social/i.test(t) ? "Social" : /^(science|general\s*science)$/i.test(t) ? "Science" : t; }
 const SUBJECTS = ["Telugu", "Hindi", "English", "Maths", "Physics", "Biology", "Science", "EVS", "Social", "Colouring", "GK", "CS", "Problem Solving"];
-const PRIMARY_SUBJECTS = ["Telugu", "Hindi", "English", "Maths", "EVS", "Colouring", "GK", "CS", "Problem Solving"];
-const sortBy = (order: string[], list: string[]) => [...new Set(list)].sort((a, b) => { const i = order.indexOf(a), j = order.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b); });
 const highSubjects = (c: any) => Number(clsCanon(c)) <= 7 ? ["Telugu", "Hindi", "English", "Maths", "Science", "Social"] : ["Telugu", "Hindi", "English", "Maths", "Physics", "Biology", "Social"];
 const COMP_MAX: Record<string, number> = { "CT-1": 20, "CT-2": 20, UT: 25, HA: 5, SA: 80 };
 const entered = (m: any) => !!m && (m.absent === true || (m.scored != null && S(m.scored) !== ""));
@@ -54,15 +52,16 @@ async function sign(secret: string, text: string) {
 const same = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; };
 
 const SIGN_IN_AGAIN = "Please sign in again.", BAD_LOGIN = "Student ID or password is not correct.";
-const REPORT_SETTING = "StudentPortalReports";   // {"SA-1":["ALL"],"FA-2":["9","10"]}: progress reports the admin has released. Absent = none.
 const SESSION_DAYS = 7, MAX_TRIES = 8, TRY_WINDOW = 10 * 60000;
 
-export interface Options { secret: string; password: string; now?: () => number }
+const KINDS = ["Complaint", "Suggestion", "Other"], MAX_TEXT = 2000, MAX_PER_DAY = 5;
+
+export interface Options { secret: string; adminPassword?: string; now?: () => number }
 
 export function createStudentService(rawDb: any, opt: Options) {
   const now = opt.now || (() => Date.now());
   const today = () => new Date(now() + 330 * 60000).toISOString().slice(0, 10);   // India date
-  const from = (table: string, cols: string) => rawDb.from(table).select(cols);       // the only way this service touches the database
+  const from = (table: string, cols: string) => rawDb.from(table).select(cols);       // every read goes through here
   async function rows(q: any, what: string): Promise<any[]> { const { data, error } = await q; if (error) throw new Error("Unable to load " + what + ". Please try again."); return data || []; }
 
   const year = async () => S((await rows(from("academic_years", "year_code,is_current").eq("is_current", true), "the academic year"))[0]?.year_code) || "2026-27";
@@ -71,7 +70,7 @@ export function createStudentService(rawDb: any, opt: Options) {
   /* active student = active in Student Management AND studying (not left) this academic year */
   async function active(col: "student_id" | "student_uuid", value: string) {
     if (!value) return null;
-    const [st, y] = await Promise.all([rows(from("students", "student_uuid,student_id,admission_number,name,father_name,mother_name,is_active").eq(col, value), "the student"), year()]);
+    const [st, y] = await Promise.all([rows(from("students", "student_uuid,student_id,admission_number,name,father_name,mother_name,phone1,is_active").eq(col, value), "the student"), year()]);
     if (st.length !== 1 || st[0].is_active !== true) return null;
     const enr = (await rows(from("student_enrollments", "class,academic_year,leaving_date,roll_number").eq("student_uuid", st[0].student_uuid).eq("academic_year", y), "the class")).filter((e) => !e.leaving_date);
     if (!enr.length || !S(enr[0].class)) return null;
@@ -79,17 +78,22 @@ export function createStudentService(rawDb: any, opt: Options) {
   }
   const publicProfile = (s: any) => ({ id: s.student_id, name: S(s.name), className: className(s.cls), roll: s.roll, year: s.year, father: S(s.father_name), mother: S(s.mother_name), admissionNo: S(s.admission_number) });
 
-  /* ---- sign in ---- */
+  /* ---- sign in: the password is the father's mobile number in Student Management ---- */
+  const mobile = (v: any) => { const d = S(v).replace(/\D/g, ""); return d.length >= 10 ? d.slice(-10) : ""; };
   const tries = new Map<string, number[]>();
+  /** Runs a check and counts the failures: 8 wrong answers for one key close it for 10 minutes. */
+  async function guarded<T>(key: string, check: () => Promise<T | null>, wrong: string): Promise<T> {
+    const recent = (tries.get(key) || []).filter((t) => now() - t < TRY_WINDOW);
+    if (recent.length >= MAX_TRIES) throw new Error("Too many attempts. Please wait 10 minutes and try again.");
+    const ok = await check();
+    if (!ok) { if (tries.size > 5000) tries.clear(); tries.set(key, [...recent, now()]); throw new Error(wrong); }
+    tries.delete(key); return ok;
+  }
   async function login(idIn: any, pwIn: any) {
     const id = S(idIn).toUpperCase().slice(0, 20), pw = S(pwIn).slice(0, 100);
-    if (!opt.password || !opt.secret) throw new Error("Student sign-in is not enabled yet.");
+    if (!opt.secret) throw new Error("Student sign-in is not enabled yet.");
     if (!/^[PST][0-9A-Z-]{2,19}$/.test(id) || !pw) throw new Error(BAD_LOGIN);
-    const recent = (tries.get(id) || []).filter((t) => now() - t < TRY_WINDOW);
-    if (recent.length >= MAX_TRIES) throw new Error("Too many attempts. Please wait 10 minutes and try again.");
-    const s = same(pw, opt.password) ? await active("student_id", id) : null;
-    if (!s) { if (tries.size > 5000) tries.clear(); tries.set(id, [...recent, now()]); throw new Error(BAD_LOGIN); }
-    tries.delete(id);
+    const s = await guarded(id, async () => { const x = await active("student_id", id), m = mobile(x?.phone1); return x && m && same(mobile(pw), m) ? x : null; }, BAD_LOGIN);
     const body = s.student_uuid + "." + (now() + SESSION_DAYS * 86400000);
     return { token: body + "." + await sign(opt.secret, body), profile: publicProfile(s) };
   }
@@ -167,54 +171,6 @@ export function createStudentService(rawDb: any, opt: Options) {
     }).sort((a, b) => b.seq - a.seq).map(({ seq: _s, ...e }) => e);
   }
 
-  /* ---- progress report: only what the admin has released ---- */
-  async function released(s: any): Promise<string[]> {
-    const raw = S((await rows(from("system_settings", "key,value").eq("key", REPORT_SETTING), "settings"))[0]?.value);
-    let v: any = {}; try { v = JSON.parse(raw || "{}") || {}; } catch { /* unreadable setting = nothing released */ }
-    return BUCKETS.filter((b) => Array.isArray(v[b]) && v[b].some((c: any) => /^all$/i.test(S(c)) || clsCanon(c) === clsCanon(s.cls)));
-  }
-  async function report(s: any, bucketIn: any) {
-    const open = await released(s), list = open.map((b) => ({ bucket: b, label: BUCKET_NAMES[b] })), bucket = S(bucketIn) || open[open.length - 1] || "";
-    if (!open.includes(bucket)) { if (S(bucketIn)) throw new Error("This progress report is not available."); return { list, report: null }; }
-    const sa = bucket.startsWith("SA"), high = isHigh(s.cls), src = bucket === "SA-1" ? ["FA-1", "FA-2"] : bucket === "SA-2" ? FA : [];
-    const [mk, plan, att] = await Promise.all([marks(s, high ? [bucket, ...src] : [bucket]), high ? [] : plans(s), attendance(s)]);
-    const M: Record<string, any> = {};
-    for (const m of mk) { const k = [m.bucket, m.component, normSubject(m.subject)].join("|"); M[k] = better(M[k], m); }
-    const cell = (b: string, c: string, sub: string, max?: number) => { const m = M[[b, c, sub].join("|")], has = entered(m); return { has, value: !has ? "" : m.absent ? "Ab" : N(m.scored), absent: !!m?.absent, ...(max ? { max } : {}) }; };
-    const raw = (b: string, c: string, sub: string) => { const v = cell(b, c, sub).value; return typeof v === "number" ? v : 0; };
-    const faTotal = (b: string, sub: string) => R2((raw(b, "CT-1", sub) + raw(b, "CT-2", sub)) / 2 + raw(b, "UT", sub) + raw(b, "HA", sub));
-    // exactly the shape exams-api progressGetClassData gives for one student, so the page can use the school's own exam-calc.js
-    const subjects: Record<string, any> = {}; let order: string[];
-    if (!high) {
-      const max: Record<string, number> = {}; for (const p of plan) if (bucketOf(p.exam_name) === bucket && N(p.max_marks) > 0) max[normSubject(p.subject)] = N(p.max_marks);
-      order = sortBy(PRIMARY_SUBJECTS, Object.keys(max));
-      for (const sub of order) { const c = cell(bucket, "DIRECT", sub, max[sub]); subjects[sub] = { max: max[sub], Direct: c, Tot: c, cells: { Direct: c, Tot: c } }; }
-    } else {
-      order = highSubjects(s.cls);
-      for (const sub of order) {
-        if (sa) { const Exam = cell(bucket, "SA", sub), int = R2(src.reduce((t, b) => t + faTotal(b, sub), 0) / (bucket === "SA-1" ? 5 : 10)); subjects[sub] = { Exam, Int: { has: true, value: int }, Tot: { has: Exam.has, value: Exam.has ? R2(raw(bucket, "SA", sub) + int) : "" } }; }
-        else { const c: any = { CT1: cell(bucket, "CT-1", sub), CT2: cell(bucket, "CT-2", sub), UT: cell(bucket, "UT", sub), HA: cell(bucket, "HA", sub) }, has = c.CT1.has || c.CT2.has || c.UT.has || c.HA.has; subjects[sub] = { ...c, Tot: { has, value: has ? faTotal(bucket, sub) : "" } }; }
-      }
-    }
-    let holistic: any[] = [];
-    if (high) {
-      const [par, hm] = await Promise.all([
-        rows(from("holistic_parameters", "class,bucket,parameter,max_marks,sort_order").in("class", classVariants(s.cls)).eq("bucket", bucket).order("sort_order"), "co-curricular areas"),
-        rows(from("holistic_marks", "class,bucket,parameter,scored,student_id").eq("student_id", s.student_id).in("class", classVariants(s.cls)).eq("bucket", bucket), "co-curricular marks")]);
-      holistic = par.map((p) => { const m = hm.find((x) => x.parameter === p.parameter); return { parameter: S(p.parameter), scored: m && m.scored != null && S(m.scored) !== "" ? N(m.scored) : null, max: N(p.max_marks) || 10 }; });
-    }
-    return { list, report: { bucket, label: BUCKET_NAMES[bucket], className: clsCanon(s.cls), subjectOrder: order, student: { id: s.student_id, name: S(s.name), roll: s.roll, subjects, subjectOrder: order }, holistic, halve: sa && high ? await scienceHalved(s, bucket, src) : false, attendance: att.total } };
-  }
-  /* Physics and Biology papers of SA are halved when the class was marked out of 80. That is a fact about the class, so the class's
-     science marks are looked at here; only yes / no leaves this function. */
-  async function scienceHalved(s: any, bucket: string, src: string[]) {
-    if (!highSubjects(s.cls).includes("Physics")) return false;
-    const all = await rows(from("exam_marks", "student_id,bucket,component,subject,scored,absent").in("class", classVariants(s.cls)).in("bucket", [bucket, ...src]).in("subject", ["Physics", "Biology"]), "marks");
-    const v: Record<string, number> = {}, keys = new Set<string>();
-    for (const m of all) { keys.add(m.student_id + "|" + m.subject); if (!m.absent) v[[m.student_id, m.subject, m.bucket, m.component].join("|")] = N(m.scored); }
-    return [...keys].some((k) => { const g = (b: string, c: string) => v[[k, b, c].join("|")] || 0; const int = src.reduce((t, b) => t + (g(b, "CT-1") + g(b, "CT-2")) / 2 + g(b, "UT") + g(b, "HA"), 0) / (bucket === "SA-1" ? 5 : 10); return g(bucket, "SA") > 40 || int > 10; });
-  }
-
   /* ---- fees ---- */
   async function fees(s: any) {
     const [types, charges, pays, set, enr] = await Promise.all([
@@ -248,7 +204,7 @@ export function createStudentService(rawDb: any, opt: Options) {
   /* ---- home: one call ---- */
   async function home(s: any) {
     const t = today();
-    const [att, plan, mk, fee, hw, tt, open] = await Promise.all([attendance(s), plans(s), marks(s), fees(s), diary(s, addDays(t, -7), t), timetable(s), released(s)]);
+    const [att, plan, mk, fee, hw, tt] = await Promise.all([attendance(s), plans(s), marks(s), fees(s), diary(s, addDays(t, -7), t), timetable(s)]);
     const cur = fee.years.find((y) => y.current), up = upcomingOf(plan), results = resultsOf(s, plan, mk);
     const hs = await holidays(s, t, addDays(t, 45));
     return {
@@ -256,19 +212,56 @@ export function createStudentService(rawDb: any, opt: Options) {
       attendance: { today: att.days[t] || null, percent: att.total.percent, present: att.total.present, marked: att.total.marked },
       fee: { year: fee.currentYear, balance: cur?.balance || 0, charged: cur?.charged || 0, collected: cur?.collected || 0 },
       nextExam: up[0] || null, moreExams: up.length > 1 ? up.length - 1 : 0, latest: results[0] ? { label: results[0].label, scored: results[0].scored, max: results[0].max, percent: results[0].percent, pending: results[0].pending } : null,
-      diary: hw.filter((h) => h.date === t), lastDiaryDate: hw[0]?.date || "", timetable: tt[dow(t)] || [], holidays: hs.filter((h) => h.to >= t).slice(0, 6), reports: open.length,
+      diary: hw.filter((h) => h.date === t), lastDiaryDate: hw[0]?.date || "", timetable: tt[dow(t)] || [], holidays: hs.filter((h) => h.to >= t).slice(0, 6),
     };
+  }
+
+  /* ---- private message from the parent to the management. Old messages are never shown in the student portal: a teacher who knows
+     the father's number could otherwise sign in and read them. ---- */
+  async function sendFeedback(s: any, kindIn: any, textIn: any) {
+    const kind = S(kindIn), message = S(textIn);
+    if (!KINDS.includes(kind)) throw new Error("Please choose complaint, suggestion or other.");
+    if (!message) throw new Error("Please write your message.");
+    if (message.length > MAX_TEXT) throw new Error("Please keep the message within " + MAX_TEXT + " letters.");
+    const dayStart = new Date(Date.parse(today() + "T00:00:00Z") - 330 * 60000).toISOString();
+    if ((await rows(from("parent_feedback", "id,student_uuid,created_at").eq("student_uuid", s.student_uuid).gte("created_at", dayStart), "messages")).length >= MAX_PER_DAY) throw new Error("You have already sent " + MAX_PER_DAY + " messages today. Please send the next one tomorrow.");
+    const { error } = await rawDb.from("parent_feedback").insert({ student_uuid: s.student_uuid, class: className(s.cls), kind, message });
+    if (error) throw new Error("Your message could not be sent. Please try again.");
+    return { sent: true };
+  }
+  /* The management side: a Management login AND the payroll password, checked on every call. */
+  const adminHandlers: Record<string, (args: any[], admin: any) => Promise<any>> = {
+    async pfList() {
+      const list = await rows(from("parent_feedback", "id,student_uuid,class,kind,message,created_at,read_at,read_by").order("created_at", { ascending: false }).limit(500), "messages");
+      const ids = [...new Set(list.map((f) => f.student_uuid))], st: any[] = [];
+      for (let i = 0; i < ids.length; i += 100) st.push(...await rows(from("students", "student_uuid,student_id,name,father_name,phone1").in("student_uuid", ids.slice(i, i + 100)), "students"));
+      const by = new Map(st.map((x) => [x.student_uuid, x]));
+      return list.map((f) => { const x: any = by.get(f.student_uuid) || {}; return { id: f.id, kind: f.kind, message: f.message, at: f.created_at, readAt: f.read_at || null, readBy: S(f.read_by), className: f.class, student: S(x.name), studentId: S(x.student_id), father: S(x.father_name), phone: S(x.phone1) }; });
+    },
+    async pfMarkRead(a, admin) {
+      const { error } = await rawDb.from("parent_feedback").update({ read_at: new Date(now()).toISOString(), read_by: S(admin.name) }).eq("id", Number(a[0]));
+      if (error) throw new Error("Could not save. Please try again.");
+      return { ok: true };
+    },
+  };
+  async function adminCall(fn: string, args: any[], admin: any) {
+    if (!Object.prototype.hasOwnProperty.call(adminHandlers, fn)) throw new Error("Unknown function");
+    if (!admin || admin.is_active === false) throw new Error("Not signed in or session expired.");
+    if (S(admin.role) !== "Management") throw new Error("Management only.");
+    const expected = S(opt.adminPassword); if (!expected) throw new Error("Payroll module password has not been configured.");
+    await guarded("admin:" + S(admin.name), async () => same(S(args[0]), expected) || null, "Incorrect payroll password.");
+    return adminHandlers[fn](args.slice(1), admin);
   }
 
   const handlers: Record<string, (args: any[], s: any) => Promise<any>> = {
     spHome: (_a, s) => home(s),
     spAttendance: (_a, s) => attendance(s),
-    spExams: async (_a, s) => { const [p, m, open] = await Promise.all([plans(s), marks(s), released(s)]); return { today: today(), upcoming: upcomingOf(p), results: resultsOf(s, p, m), reports: open.length }; },
-    spReport: (a, s) => report(s, a[0]),
+    spExams: async (_a, s) => { const [p, m] = await Promise.all([plans(s), marks(s)]); return { today: today(), upcoming: upcomingOf(p), results: resultsOf(s, p, m) }; },
     spFees: (_a, s) => fees(s),
     spDiary: async (a, s) => { const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(S(a[0])) ? S(a[0]) : today().slice(0, 7); return { today: today(), month: m, start: startOf(s.year), entries: await diary(s, m + "-01", monthEnd(m)), holidays: await holidays(s, m + "-01", monthEnd(m)) }; },
     spTimetable: async (_a, s) => { const t = today(); return { today: t, days: await timetable(s), holidays: await holidays(s, t, addDays(t, 7)) }; },
     spHolidays: async (_a, s) => ({ today: today(), holidays: await holidays(s, startOf(s.year), startOf(yearShift(s.year, 1))) }),
+    spSendFeedback: (a, s) => sendFeedback(s, a[0], a[1]),
   };
   /** The only entry point: everything except signing in needs a valid student token. */
   async function call(fn: string, args: any[], token: string) {
@@ -276,5 +269,5 @@ export function createStudentService(rawDb: any, opt: Options) {
     if (!Object.prototype.hasOwnProperty.call(handlers, fn)) throw new Error("Unknown function");
     return handlers[fn](args, await who(token));
   }
-  return { call, functions: ["spLogin", ...Object.keys(handlers)] };
+  return { call, adminCall, functions: ["spLogin", ...Object.keys(handlers)], adminFunctions: Object.keys(adminHandlers) };
 }

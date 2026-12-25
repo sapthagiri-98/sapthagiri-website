@@ -1,12 +1,11 @@
 // SYNTHETIC DATA ONLY for the Student / Parent portal (local preview + tests). Every name, mark and amount here is made up.
 // Dates follow the real calendar so the preview always looks like "today".
-export const STUDENT_PASSWORD = 'student123'
 export const STUDENT_ACCOUNTS = [
-  { id: 'P20260031', note: 'Class 3, all fees paid, report released' },
-  { id: 'S202600091', note: 'Class 9, fee due, report released' },
-  { id: 'T20101', note: 'Class 10, fee due, report NOT released' },
-  { id: 'P20260001', note: 'Nursery, new admission' },
-  { id: 'S202600099', note: 'left the school, must be refused' },
+  { id: 'P20260031', password: '9000000031', note: 'Class 3, all fees paid' },
+  { id: 'S202600091', password: '9000000091', note: 'Class 9, fee due' },
+  { id: 'T20101', password: '9000000101', note: 'Class 10, fee due' },
+  { id: 'P20260001', password: '9000000001', note: 'Nursery, new admission' },
+  { id: 'S202600099', password: '9000000099', note: 'left the school, must be refused' },
 ]
 const add = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
 const dow = (d: string) => new Date(d + 'T00:00:00Z').getUTCDay()
@@ -21,7 +20,7 @@ export function studentSeed(today: string) {
     ['u-n1', 'P20260001', 'Diya Sample', 'Nursery', '', '3'], ['u-left', 'S202600099', 'Left Sample', '9', '8', '18'], ['u-s9b', 'S202600092', 'Other Sample', '9', '8', '8'],
   ]
   const t: Record<string, any[]> = { academic_years: [{ year_code: PY, is_current: false }, { year_code: Y, is_current: true }], fee_settings: [{ key: 'CurrentYear', value: Y }],
-    system_settings: [{ key: 'StudentPortalReports', value: JSON.stringify({ 'FA-1': ['3', '9'], 'SA-1': ['3', '9'] }) }], students: [], student_enrollments: [], attendance_records: [], exam_plan: [], exam_marks: [], holistic_parameters: [], holistic_marks: [], homework_entries: [], hw_timetable: [], holidays: [], fee_charges: [], fee_payments: [], fee_payment_allocations: [],
+    parent_feedback: [], students: [], student_enrollments: [], attendance_records: [], exam_plan: [], exam_marks: [], holistic_parameters: [], holistic_marks: [], homework_entries: [], hw_timetable: [], holidays: [], fee_charges: [], fee_payments: [], fee_payment_allocations: [],
     fee_types: [['OLD_DUE', 'Old Due (Opening Balance)', 0], ['STUDY_MAT', 'Study Materials Fee', 10], ['MISC', 'Miscellaneous Fee', 20], ['TUITION', 'Tuition Fee', 30], ['TRANSPORT', 'Transport Fee', 40]].map(([code, name, sort_order]) => ({ code, name, sort_order })) }
   t.holidays = [
     { date_from: sy + '-08-15', date_to: sy + '-08-15', classes: 'ALL', session: 'Full Day', reason: 'INDEPENDENCE DAY' }, { date_from: sy + '-10-10', date_to: sy + '-10-22', classes: 'ALL', session: 'Full Day', reason: 'DASARA HOLIDAYS' },
@@ -31,7 +30,7 @@ export function studentSeed(today: string) {
 
   for (const [uuid, id, name, cls, prev, roll] of people) {
     const left = uuid === 'u-left'
-    t.students.push({ student_uuid: uuid, student_id: id, admission_number: 'ADM-' + id.slice(-3), name, father_name: 'Father ' + name.split(' ')[0], mother_name: 'Mother ' + name.split(' ')[0], phone1: '9000000000', is_active: !left })
+    t.students.push({ student_uuid: uuid, student_id: id, admission_number: 'ADM-' + id.slice(-3), name, father_name: 'Father ' + name.split(' ')[0], mother_name: 'Mother ' + name.split(' ')[0], phone1: STUDENT_ACCOUNTS.find((a) => a.id === id)?.password || '9000000000', is_active: !left })
     t.student_enrollments.push({ student_uuid: uuid, academic_year: Y, class: cls, roll_number: roll, leaving_date: left ? sy + '-09-01' : null })
     if (prev) t.student_enrollments.push({ student_uuid: uuid, academic_year: PY, class: prev, roll_number: roll, leaving_date: null })
     for (let d = sy + '-06-12'; d <= today; d = add(d, 1)) {
