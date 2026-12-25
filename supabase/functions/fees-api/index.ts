@@ -1304,6 +1304,20 @@ async function feeDailyCollection(date: string, year: string) {
   }) };
 }
 
+/* Month-wise collection by the date the money was received, whichever academic year the receipt belongs to. Read only; needs the school totals password. */
+async function feeMonthlyCollection(password: string) {
+  checkSchoolTotalsPassword(password);
+  const pays = await fetchAll("fee_payments", "id,pay_date,amount,mode", (q) => q.eq("void", false).order("id"));
+  const add = (o: any, p: any) => { const m = S(p.mode) || "Other"; o.total = R2(o.total + N(p.amount)); o.count += 1; o.byMode[m] = R2((o.byMode[m] || 0) + N(p.amount)); };
+  const months: Record<string, any> = {};
+  for (const p of pays) {
+    const date = S(p.pay_date).slice(0, 10); if (!date) continue;
+    const m = months[date.slice(0, 7)] ??= { month: date.slice(0, 7), total: 0, count: 0, byMode: {}, days: {} };
+    add(m, p); add(m.days[date] ??= { date, total: 0, count: 0, byMode: {} }, p);
+  }
+  return { months: Object.values(months).map((m: any) => ({ ...m, days: Object.values(m.days).sort((a: any, b: any) => (a.date < b.date ? 1 : -1)) })).sort((a: any, b: any) => (a.month < b.month ? 1 : -1)) };
+}
+
 async function feeCollectionByRange(from: string, to: string, year: string) {
   const f = (d: string) => { const m = S(d).match(/^(\d{2})-(\d{2})-(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : S(d); };
   const isoF = f(from), isoT = f(to);
@@ -1806,7 +1820,7 @@ function schoolTotalsFeeWeight(r: any) {
   return 50;
 }
 
-async function feeGetSchoolTotals(year: string, password: string) {
+function checkSchoolTotalsPassword(password: string) {
   const configured = S(Deno.env.get("SCHOOL_TOTALS_PASSWORD") || "");
   if (!configured) {
     throw new Error("School totals password is not configured. Add the Edge Function secret SCHOOL_TOTALS_PASSWORD.");
@@ -1814,6 +1828,10 @@ async function feeGetSchoolTotals(year: string, password: string) {
   if (S(password) !== configured) {
     throw new Error("Incorrect school totals password.");
   }
+}
+
+async function feeGetSchoolTotals(year: string, password: string) {
+  checkSchoolTotalsPassword(password);
 
   const y = S(year);
   if (!y) throw new Error("Academic year is required.");
@@ -2625,6 +2643,7 @@ const HANDLERS: Record<string, (a: any[], who: any) => Promise<any>> = {
   feeSetStudentCharges: (a, w) => feeSetStudentCharges(S(a[0]), S(a[1]), a[2] || {}, a[3], S(a[4]) || w?.name),
   feeAssignStudentOldDue: (a, w) => feeAssignStudentOldDue(S(a[0]), S(a[1]) || w?.name),
   feeDailyCollection: (a) => feeDailyCollection(S(a[0]), S(a[1])),
+  feeMonthlyCollection: (a) => feeMonthlyCollection(S(a[0])),
   feeCollectionByRange: (a) => feeCollectionByRange(S(a[0]), S(a[1]), S(a[2])),
   feeCollectionByType: (a) => feeCollectionByType(S(a[0])),
   feeCollectionByClass: (a) => feeCollectionByClass(S(a[0])),

@@ -247,6 +247,7 @@ window.PORTAL_CONFIG = {
     "feeSetStudentCharges",
     "feeSyncStudents",
     "feeDailyCollection",
+    "feeMonthlyCollection",
     "feeCollectionByRange",
     "feeCollectionByType",
     "feeCollectionByClass",
